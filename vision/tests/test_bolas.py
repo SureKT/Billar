@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from bolas import analizar  # noqa: E402
+from bolas import Bola, analizar, asignar_numeros, observar_mesa  # noqa: E402
 from mesa import detectar_mesa  # noqa: E402
 
 REFERENCIA = Path("/srv/billar/videos/referencia")
@@ -50,3 +50,50 @@ def test_identidad_estable_con_previas():
     previas = {n: (float(x), float(y)) for (x, y), n in TODAS.items()}
     bolas = analizar(rect, previas=previas)
     assert sorted(b.numero for b in bolas) == list(range(16))
+
+
+def _rectificada(nombre: str) -> np.ndarray:
+    ruta = REFERENCIA / nombre
+    if not ruta.exists():
+        pytest.skip("fotogramas de referencia no disponibles")
+    img = cv2.imread(str(ruta))
+    return detectar_mesa(img).rectificar(img)
+
+
+def test_rayada_con_la_franja_hacia_arriba_no_es_la_lisa():
+    """27-12, partida 103, turno 13: queda la 9 (la 1 ha entrado). Con la franja arriba su
+    blanco solo asoma por los bordes y se tomaba por la 1."""
+    bolas = analizar(_rectificada("nueve_franja_arriba.png"))
+    amarilla = min(bolas, key=lambda b: np.hypot(b.x - 227, b.y - 994))
+    assert amarilla.numero == 9
+    assert 1 not in {b.numero for b in bolas}
+
+
+# Plantilla de saque (tiras finas en triángulo) que se queda en la mesa tras romper
+@pytest.mark.parametrize("nombre, pisando", [
+    ("plantilla_vacia.png", {}),
+    ("plantilla_con_bolas.png", {6: (340, 267), 5: (436, 284), 2: (359, 355)}),
+])
+def test_plantilla_en_la_mesa(nombre, pisando):
+    rect = _rectificada(nombre)
+    bolas = {b.numero: (b.x, b.y) for b in analizar(rect)}
+    assert set(bolas) == set(range(1, 16)) - {10}     # la blanca y la 10 entraron en el saque
+    for n, p in pisando.items():
+        assert np.hypot(bolas[n][0] - p[0], bolas[n][1] - p[1]) < 8
+    if not pisando:
+        assert not observar_mesa(rect)[1].any()       # la plantilla sola no tapa nada
+
+
+def test_una_bola_de_color_nunca_es_la_blanca():
+    naranja = Bola(x=100, y=100, blanco=0.1, tono=8.5, brillo=230, extra={"fuerte": 0.85, "crema": 0.08})
+    asignar_numeros([naranja], [0])
+    assert naranja.numero is None
+
+
+def test_rayada_con_el_casquete_hacia_la_camara():
+    """27-12, partida 106: la 14 enseña casi solo su casquete blanco. Ni la blanca ni la 13."""
+    bolas = analizar(_rectificada("catorce_casquete.png"))
+    b = min(bolas, key=lambda b: np.hypot(b.x - 273, b.y - 422))
+    assert b.numero == 14
+    asignar_numeros([b], [0, 13, 14])     # aunque la blanca no esté en la mesa
+    assert b.numero == 14

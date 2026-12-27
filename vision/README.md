@@ -23,25 +23,33 @@ cámara ─RTSP→ MediaMTX ─→ servicio.py ── 5 observaciones/s ──�
    si el móvil o la mesa se mueven.
 2. **Observación** (`bolas.observar_mesa`): lo que no es tapete en el lecho de juego se
    separa en bolas (círculos de radio ~20 px). El borde del lecho se mide en la imagen
-   en cada lado (la cara del cojín más alejado de la cámara se ve por perspectiva). Lo que entra desde fuera cruzando el
-   cojín (brazo, cuerpo, cabeza) no son bolas: se marca como *tapado*.
+   en cada lado (la cara del cojín más alejado de la cámara se ve por perspectiva). Lo
+   que entra desde fuera cruzando el cojín (brazo, cuerpo, cabeza) no son bolas: se marca
+   como *tapado*. La plantilla de saque (tiras finas gris oscuro) se borra antes.
 3. **Numeración** (`bolas.asignar_numeros`): fracción de blanco, negro, tono y brillo
-   contra prototipos de color + asignación húngara (cada número una vez). Una bola que
-   no se ha movido conserva su número.
+   contra prototipos de color + asignación húngara (cada número una vez). Lisa o rayada:
+   blanco visible en el disco **entero** (`crema`, corte 0,17), porque con la franja hacia
+   arriba solo asoma por los bordes. Si enseña casi solo el casquete, el color sale del aro
+   del borde (LAB). Una bola que no se ha movido conserva su número.
 4. **Tiros** (`tiros.SeguidorPartida`): movimiento = bolas que se mueven en tapete
    visible (brazos y taco no cuentan). En reposo se mantiene un mapa de bolas: una bola
    tapada por un brazo se da por quieta, solo se borra si su sitio se ve vacío. Tras
    cada movimiento, con la mesa asentada y todas las bolas vueltas a ver, se compara con
    el estado anterior → evento `tiro` (metidas, movidas), `nueva_partida` (triángulo),
    `colocacion` (blanca puesta a mano), `ajuste` (bolas tocadas a mano: sin bolas
-   rodando o sin blanca), `dudoso` (más de 4 metidas: se perdieron de vista, no se
+   rodando, sin mover la blanca o con la blanca fuera de la mesa), `dudoso` (más de 4 metidas: se perdieron de vista, no se
    aplica). Cada `tiro` se **confirma con un segundo estado** (3 s más de reposo o el
    del tiro siguiente): una "metida" que sigue en la mesa no lo estaba (`corregidas`).
    Por eso el tiro se emite unos segundos después de pararse las bolas. Fases:
    preparación → juego (saque) → fin (8 metida).
-5. **Servicio** (`servicio.py`): registra cada `tiro` como turno en la partida en curso
-   de la app. Solo se enlaza a una partida al ver su saque con la partida recién creada
-   (sin turnos). `VISION_REGISTRAR=0` (por defecto) = modo sombra: anota lo que haría
+5. **Contacto** (`contacto.py`): los fotogramas del tiro a 30 fps → en cuál deja su sitio
+   cada bola → la primera tras arrancar la blanca es la tocada (comprobando que la blanca
+   llegó hasta ella y compensando el zoom del autoenfoque). Si no es legal para el grupo
+   del jugador, el turno lleva la falta "No toca objetivo legal". Ante la duda (dos bolas
+   a la vez, un roce) no se marca nada.
+6. **Servicio** (`servicio.py`): registra cada `tiro` como turno en la partida en curso
+   de la app. Solo se enlaza al ver el saque: a una partida sin turnos, o a una creada
+   hasta 2 min después (los tiros esperan en cola). `VISION_REGISTRAR=0` (por defecto) = modo sombra: anota lo que haría
    en `eventos.jsonl` + fichas jpg, sin escribir en la app.
 
 ## Módulos
@@ -51,6 +59,7 @@ cámara ─RTSP→ MediaMTX ─→ servicio.py ── 5 observaciones/s ──�
 | `mesa.py` | Detección y calibración automática de la mesa. |
 | `bolas.py` | Detección, rasgos de color y numeración de bolas; mapa de tapados. |
 | `tiros.py` | Observaciones, mapa de bolas, fases y eventos. |
+| `contacto.py` | Primera bola que toca la blanca, a 30 fps. |
 | `servicio.py` | Directo → turnos en la app (o modo sombra). |
 | `analizar_video.py` | Grabaciones → lista de eventos + fichas antes/después. Caché de observaciones en paralelo. |
 | `probar_mesa.py` | Depura la detección de la mesa sobre un vídeo o el directo. |

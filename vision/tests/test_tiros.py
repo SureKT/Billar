@@ -344,3 +344,78 @@ def test_saque_tras_peloteo_sin_8_se_reconoce():
     saques = [e for e in _tiros(sim) if e.saque]
     assert len(saques) == 1 and saques[0].metidas == [11]
     assert sim.seg.fase == "juego"
+
+
+def test_blanca_recolocada_varias_veces_antes_de_tirar_no_es_tiro():
+    """Bola en mano: se coloca, se arrepiente, la coge y la pone en otro sitio (27-12)."""
+    sim = Simulador()
+    a = disperso()
+    sim.reposo(a)
+    sin = {n: p for n, p in a.items() if n != 0}
+    sim.tiro(a, sin)
+    sim.reposo(sin)
+    assert [e.metidas for e in _tiros(sim)] == [[0]]
+    for x, y in ((180, 1000), (420, 640), (200, 640)):
+        puesta = {**sin, 0: (x, y)}
+        sim.reposo(sin, 1, tapados=[(x, y, 70)])
+        sim.reposo(puesta, 5)
+        sim.reposo(sin, 1, tapados=[(x, y, 70)])
+        sim.reposo(sin, 3)
+    sim.reposo(puesta, 5)
+    assert len(_tiros(sim)) == 1
+    d = {n: p for n, p in puesta.items() if n != 6}
+    d[0] = (500, 1300)
+    sim.tiro(puesta, d)
+    sim.reposo(d)
+    assert [e.metidas for e in _tiros(sim)] == [[0], [6]]
+
+
+def test_bolas_apartadas_sin_blanca_en_la_mesa_no_es_tiro():
+    """Blanca dentro en el saque y se apartan bolas a mano para quitar la plantilla."""
+    sim = Simulador()
+    a = {n: p for n, p in disperso().items() if n != 0}
+    sim.reposo(a)
+    d = {n: p for n, p in a.items() if n != 5}
+    d[2] = (a[2][0] + 70, a[2][1] + 60)
+    sim.tiro(a, d)
+    sim.reposo(d)
+    assert _tiros(sim) == []
+    assert 5 in sim.seg.en_juego
+
+
+def test_bola_quieta_que_cambia_de_numero_no_es_una_metida_que_vuelve():
+    """Al confirmar, una bola dudosa pasa de ser la 14 a parecer la 13 (la metida)."""
+    from tiros import EstadoMesa, Evento
+    seg = SeguidorPartida()
+    antes = EstadoMesa(t=0, bolas={0: (100, 100), 13: (300, 300), 14: (400, 700)})
+    despues = EstadoMesa(t=5, bolas={0: (500, 900), 14: (270, 420)})
+    seg._por_confirmar = Evento("tiro", 1, 5, metidas=[13], movidas=[0, 14], aparecidas=[], antes=antes, despues=despues)
+    conf = EstadoMesa(t=8, bolas={0: (500, 900), 13: (271, 420)})
+    assert seg._resolver(conf, misma_quietud=True)[0].metidas == [13]
+
+
+def test_bola_dada_por_metida_por_error_recupera_su_numero():
+    """La 5 consta como metida pero está en la mesa: no puede acabar numerada como otra."""
+    sim = Simulador()
+    a = disperso()
+    sim.reposo(a)
+    sim.seg.en_juego -= {5, 6}
+    d = {n: p for n, p in a.items() if n != 6}     # la 6 sí entró
+    d[0] = (300, 700)
+    sim.tiro(a, d)
+    sim.reposo(d)
+    assert sim.seg.estado.numeros == set(range(16)) - {6}
+    assert 5 in sim.seg.en_juego and 6 not in sim.seg.en_juego
+
+
+def test_destello_blanco_en_la_mano_no_cuenta_como_blanca():
+    """Con la blanca fuera, un reflejo de una lectura mientras se apartan bolas."""
+    sim = Simulador()
+    a = {n: p for n, p in disperso().items() if n != 0}
+    sim.reposo(a)
+    d = {n: p for n, p in a.items() if n != 5}
+    d[2] = (a[2][0] + 70, a[2][1] + 60)
+    sim.tiro(a, {**d, 0: (300, 900)}, pasos=1)
+    sim.tiro(a, d)
+    sim.reposo(d)
+    assert _tiros(sim) == []

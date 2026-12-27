@@ -68,7 +68,7 @@ antes de integrar.
   errores de detección) se hacen con la edición de turnos que ya tiene la app
   (`/turnos/{id}/editar`, `/insertar`, `/eliminar`, deshacer último).
 
-## Estado (26-12-2026)
+## Estado (27-12-2026)
 
 Cámara montada en la L del techo (vertical, 1080x1920, mesa entera centrada). MediaMTX
 graba en `/srv/billar/videos/mesa/`. Código en `vision/` (README con el detalle):
@@ -77,20 +77,32 @@ graba en `/srv/billar/videos/mesa/`. Código en `vision/` (README con el detalle
 |---|---|---|
 | Calibración automática de la mesa (color del tapete → rectas por lado → homografía; recalibra sola si se mueve) | `mesa.py` | Hecho. 94-97 % de fotogramas detectados con jugadores encima; esquinas ±2 px; sin recalibraciones falsas. |
 | Detección de bolas (no-tapete en el lecho, grupos por distancia/k-means, troneras excluidas; brazos/cuerpos que cruzan el cojín = tapado) | `bolas.py` | Hecho. 16/16 en referencia. La franja oscura del cojín (se ve por perspectiva, 12-18 px) se mide en cada lado y cuenta como tapete: bolas pegadas a banda y en la boca de tronera se ven enteras. |
-| Numeración (blanco/negro/tono/brillo + asignación húngara; la rayada de cada pareja es la de más blanco; bola quieta conserva número) | `bolas.py` | Hecho con luz de día. **Sin probar con luz de noche** (prototipos de color medidos de día). |
+| Numeración (blanco/negro/tono/brillo + asignación húngara; lisa/rayada por el blanco visible hasta el borde de la bola; bola quieta conserva número) | `bolas.py` | Hecho con luz de día. Las etiquetas lisa/rayada separan sin solape en 1663 recortes. **Sin probar con luz de noche** (prototipos de color medidos de día). |
 | Tiros: mapa de bolas que persiste bajo brazos; movimiento = bolas sueltas que ruedan (compensando el temblor de imagen); estado al reposar; comparación (metidas / movidas / aparecidas); cada tiro se confirma con un segundo estado | `tiros.py` | Hecho. Sobre las 4 grabaciones del 26-12 (4 partidas, ~32 min de juego): 88 tiros, ninguna bola contada dos veces, las bolas que quedan al final de cada partida coinciden con el vídeo y la 8 de la última partida cae en su tiro. Tiros rápidos (el jugador tira 1-2 s después de pararse la blanca) salen separados. |
+| Primera bola tocada por la blanca (30 fps) → falta "No toca objetivo legal" | `contacto.py` | Hecho. En las partidas 103-106 (75 tiros sin contar saques): 70 seguros, 5 dudosos, ninguna falta falsa; de las 2 faltas apuntadas, 1 segura y 1 dudosa (dos bolas casi a la vez). |
 | Servicio en directo (RTSP → tiros → POST turno en la partida en curso) | `servicio.py` + `Dockerfile` | Hecho, **modo sombra** (`VISION_REGISTRAR=0`): anota sin escribir en la app. |
 | Analizador sin conexión con fichas antes/después por evento | `analizar_video.py` | Hecho. |
 
+**Comparación con la app** (27-12, partidas 103-106, apuntadas a mano): 79 de 80 turnos con
+las mismas bolas; el otro es una falta sin tiro (tocar bolas con el cuerpo), que la cámara
+ve como `ajuste` y no registra. Reproduciendo las grabaciones a velocidad real contra una
+copia de la app en modo registro, 103-105 salen idénticas (jugadores, faltas y ganador).
+Los turnos se registran 4-9 s después de pararse las bolas. Consumo con el stream activo:
+~1,8 núcleos y ~1,2 GB (45 s de vídeo en memoria para mirar el contacto).
+
 Limitaciones conocidas:
-- La partida tiene que estar creada en la app **antes del saque**: el servicio solo se
-  engancha a una partida en curso sin turnos al ver su saque.
+- La partida se puede crear en la app antes del saque o hasta 2 min después (15 min si solo
+  se ha sacado); los tiros vistos mientras tanto se recuperan. Más tarde no se anota nada.
 - Solo Bola 8 (el rombo de Bola 9 no se reconoce como triángulo: no se anota nada).
-- Faltas de contacto (primera bola tocada, banda tras contacto) siguen siendo manuales;
-  blanca dentro y 8 ilegal las aplica la app sola.
+- Faltas manuales: falta de banda, tocar bolas, doble golpe, tronera incorrecta, pie en el
+  suelo, bola fuera. Blanca dentro y 8 ilegal las aplica la app; objetivo ilegal, la cámara.
+- El autoenfoque del móvil hace un zoom de ±5 px: conviene fijar el enfoque en IP Webcam.
 - Los tiros se anotan ~5 s después de pararse las bolas (2 s de reposo + 3 s de
   confirmación).
-- Luz de noche sin probar (prototipos de color medidos de día).
+- Luz de noche sin probar (prototipos de color y corte lisa/rayada medidos de día).
+- La **plantilla de saque** de bola 8 puede quedarse en la mesa con bolas encima: es fina
+  y gris oscura, se borra de la imagen antes de buscar bolas. La de bola 9 (flecha) está
+  sin probar con bolas, igual que el resto de bola 9.
 - La grabación continua no tiene borrado automático (~7 GB/h).
 
 Ideas futuras (no ahora):

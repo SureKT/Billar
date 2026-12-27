@@ -89,6 +89,30 @@ def limites_lecho(v: np.ndarray, v0: float) -> tuple[int, int, int, int]:
     return arriba, abajo, izq, der
 
 
+PLANTILLA_GROSOR = 21   # px: más que las tiras de la plantilla (~10) y sus esquinas (~14)
+PLANTILLA_AREA_MIN = 40
+
+
+def _plantilla(no: np.ndarray, s: np.ndarray, v: np.ndarray, m0: int) -> np.ndarray:
+    """Píxeles de la plantilla de saque (triángulo de tiras gris oscuro que se queda en
+    la mesa tras romper, a veces con bolas encima). Es lo fino, gris oscuro y que no
+    llega al borde de la mesa: el taco también es fino, pero entra desde fuera. Quitarla
+    evita que deforme las bolas que la pisan y que sus esquinas cuenten como tapado (el
+    seguidor recordaría allí bolas que ya se han ido)."""
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (PLANTILLA_GROSOR, PLANTILLA_GROSOR))
+    fino = cv2.bitwise_and(no, cv2.bitwise_not(cv2.morphologyEx(no, cv2.MORPH_OPEN, k)))
+    n, et, stats, _ = cv2.connectedComponentsWithStats(fino)
+    if n <= 1:
+        return np.zeros(no.shape, bool)
+    alto, ancho = no.shape
+    oscuro = np.bincount(et[(fino > 0) & (s < 170) & (v > 30) & (v < 130)], minlength=n)
+    x, y, w, h, area = (stats[:, i] for i in range(5))
+    dentro = (x > m0 + 2) & (y > m0 + 2) & (x + w < ancho - m0 - 2) & (y + h < alto - m0 - 2)
+    es = dentro & (area >= PLANTILLA_AREA_MIN) & (oscuro >= 0.55 * area)
+    es[0] = False
+    return es[et]
+
+
 def mascaras_mesa(mesa_img: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """(no_tapete, externo).
 
@@ -164,6 +188,7 @@ def mascaras_mesa(mesa_img: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     n, et, stats, _ = cv2.connectedComponentsWithStats(huecos)
     peq = np.isin(et, [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] < np.pi * RADIO ** 2])
     no[peq] = 255
+    no[_plantilla(no, s, v, m0)] = 0
     # Borrar lo más fino que media bola (ya con las bolas rellenas): la línea de sombra
     # del borde del cojín (5-8 px) se pegaba a las bolas apoyadas en la banda.
     no = cv2.morphologyEx(no, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))
@@ -355,6 +380,60 @@ def color_de(numero: int) -> str:
     return "blanca" if numero == 0 else "negra" if numero == 8 else COLOR_NUMERO[numero if numero < 8 else numero - 8]
 
 
+CREMA_CORTE = 0.17   # medido en 1663 recortes de 224 estados: lisas <= 0,162, rayadas >= 0,177
+
+
+def _crema(mesa_img: np.ndarray, x: float, y: float) -> float:
+    """Fracción de blanco de bola (crema) en el disco casi entero (0,95 R): separa lisa de
+    rayada. El blanco de una rayada son sus dos casquetes; con la franja hacia arriba
+    quedan justo en el borde, que `blanco` (0,8 R, para no pisar tapete) no mira. Aquí se
+    llega al borde y el tapete rosa (H 0-5, S 93-120) se descarta por el tono."""
+    r = RADIO * 0.95
+    lado = int(r) * 2 + 3
+    h, s, v = cv2.split(cv2.cvtColor(cv2.getRectSubPix(mesa_img, (lado, lado), (float(x), float(y))),
+                                     cv2.COLOR_BGR2HSV))
+    c = lado // 2
+    yy, xx = np.mgrid[-c:c + 1, -c:c + 1]
+    return float(_es_crema(h, s, v)[xx ** 2 + yy ** 2 <= r * r].mean())
+
+
+# Rayada con el casquete hacia la cámara: el color es un aro de 2-3 px mezclado con lo de
+# al lado, y ni tono ni brillo sirven. El color LAB medio de lo más oscuro del disco sí
+# separa las siete (medianas de 186 recortes; el a* y el b* mandan, la L varía mucho).
+LAB_BORDE = {"amarilla": (124, 35, 45), "azul": (17, 10, -11), "roja": (59, 40, 30), "morada": (7, 11, 0),
+             "naranja": (112, 44, 42), "verde": (28, 0, 14), "granate": (27, 26, 16)}
+LAB_SIGMA = np.array([25.0, 6.0, 8.0])
+CASQUETE_CREMA = (0.5, 0.85)
+CASQUETE_FUERTE = 0.08
+CASQUETE_ARO = 0.8       # el aro de color da la vuelta entera (medido 0,94-0,96); la blanca
+                         # junto a la banda solo tiene oscuro el lado de la sombra (0,46-0,50)
+
+
+def _es_crema(h: np.ndarray, s: np.ndarray, v: np.ndarray) -> np.ndarray:
+    return (s < 150) & (v > 140) & (((h >= 8) & (h <= 45)) | (s < 70))
+
+
+def _aro(mesa_img: np.ndarray, x: float, y: float) -> float:
+    """Fracción de direcciones en las que el borde de la bola no es blanco."""
+    a = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    r = RADIO * np.array([[0.86], [0.90], [0.94]])
+    px = cv2.remap(mesa_img, (x + r * np.cos(a)).astype(np.float32), (y + r * np.sin(a)).astype(np.float32),
+                   cv2.INTER_NEAREST, borderMode=cv2.BORDER_REPLICATE)
+    h, s, v = cv2.split(cv2.cvtColor(px, cv2.COLOR_BGR2HSV))
+    return float((~_es_crema(h, s, v)).any(axis=0).mean())
+
+
+def _lab_borde(mesa_img: np.ndarray, x: float, y: float) -> list[float]:
+    r = RADIO * 0.95
+    c = int(r) + 1
+    lab = cv2.cvtColor(cv2.getRectSubPix(mesa_img, (2 * c + 1, 2 * c + 1), (float(x), float(y))),
+                       cv2.COLOR_BGR2LAB).astype(np.float32)
+    yy, xx = np.mgrid[-c:c + 1, -c:c + 1]
+    disco = lab[xx ** 2 + yy ** 2 <= r * r]
+    oscuro = disco[disco[:, 0] <= np.quantile(disco[:, 0], 0.08)].mean(axis=0) - (0, 128, 128)
+    return [round(float(q), 1) for q in oscuro]
+
+
 def caracteristicas(mesa_img: np.ndarray, bola: Bola) -> None:
     """Rellena blanco/negro/tono/brillo de la bola con los píxeles de su disco."""
     r = int(RADIO * 0.8)  # sin el borde (sombra, tapete)
@@ -373,6 +452,10 @@ def caracteristicas(mesa_img: np.ndarray, bola: Bola) -> None:
     bola.blanco = float(blanco.mean())
     bola.negro = float(negro.mean())
     bola.extra["fuerte"] = round(float(fuerte.mean()), 2)
+    bola.extra["crema"] = round(_crema(mesa_img, bola.x, bola.y), 3)
+    if (CASQUETE_CREMA[0] <= bola.extra["crema"] <= CASQUETE_CREMA[1]
+            and fuerte.mean() < CASQUETE_FUERTE and _aro(mesa_img, bola.x, bola.y) >= CASQUETE_ARO):
+        bola.extra["lab"] = _lab_borde(mesa_img, bola.x, bola.y)
     # Brillo de la parte de color (todo lo no blanco, incluidos los píxeles oscuros):
     # es lo que separa negra (<33) / granate (41-71) / roja (143-183).
     resto = ~blanco
@@ -401,18 +484,28 @@ def coste(bola: Bola, numero: int) -> float:
     """Coste de que `bola` sea `numero` (menor = más probable)."""
     fuerte = bola.extra.get("fuerte", 0.0)
     if numero == 0:
-        return 8 * (1 - bola.blanco) + 10 * fuerte + 8 * bola.negro
+        if fuerte > 0.3 and bola.blanco < 0.6:
+            return IMPOSIBLE
+        casquete = 10.0 if "lab" in bola.extra else 0.0
+        return 8 * (1 - bola.blanco) + 10 * fuerte + 8 * bola.negro + casquete
     if numero == 8:
         return distancia_color(bola, "negra") + 4 * bola.blanco
+    if "lab" in bola.extra and numero > 8:
+        d = (np.array(bola.extra["lab"]) - LAB_BORDE[color_de(numero)]) / LAB_SIGMA
+        return min(25.0, float(d @ d) / 2)
     c = distancia_color(bola, color_de(numero))
     if fuerte < 0.03:
         c += 10
-    # Lisa vs rayada: lineal en la fracción de blanco, así entre las dos bolas de un
-    # mismo color siempre gana como rayada la que tiene más blanco.
-    k = 8.0
-    c += k * bola.blanco if numero < 8 else k * (0.5 - bola.blanco)
+    # Lisa vs rayada: escalón en el corte medido, con algo de pendiente para que entre las
+    # dos bolas de un mismo color gane como rayada la que tiene más blanco. El escalón pesa
+    # más que PRIOR_QUIETA: una bola mal numerada se corrige aunque no se mueva.
+    d = bola.extra.get("crema", bola.blanco) - CREMA_CORTE
+    raya = 10.0 * float(np.clip(d / 0.03, -1, 1)) + 4.0 * d
+    c += max(0.0, raya if numero < 8 else -raya)
     return c
 
+
+IMPOSIBLE = 1000.0   # una bola de color no es la blanca aunque no queden más números
 
 PRIOR_QUIETA = 15.0  # rebaja de coste si la bola sigue donde estaba ese número
 DIST_QUIETA = 12.0   # px
@@ -441,6 +534,8 @@ def asignar_numeros(bolas: list[Bola], en_juego: list[int] | None = None,
     for b in bolas:
         b.numero, b.tipo, b.color = None, "?", "?"
     for f, c in zip(filas, cols):
+        if M[f, c] >= IMPOSIBLE / 2:
+            continue
         n = numeros[c]
         bolas[f].numero, bolas[f].tipo, bolas[f].color = n, tipo_de(n), color_de(n)
         bolas[f].extra["coste"] = round(float(M[f, c]), 2)
