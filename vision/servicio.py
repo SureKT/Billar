@@ -4,11 +4,15 @@ Lee el stream de MediaMTX, sigue la partida (tiros.py) y, por cada tiro, registr
 turno en la partida en curso de la app (POST /partidas/{id}/turnos), igual que el
 formulario del frontend: jugador = siguiente_jugador_id, bola_en_mano de la partida, y
 la app aplica sus reglas (blanca dentro, bola 8 ilegal, grupos, siguiente jugador...).
+Además guarda en la app el vídeo y las posiciones de cada tiro.
+
+Quien decide si se apuntan los turnos es la persona, con el interruptor «Automático» de la
+app: el servicio manda un latido (POST /camara/latido) y la respuesta trae el ajuste. Con el
+interruptor apagado sigue la partida y guarda los tiros igual, pero no apunta turnos.
 
 Variables de entorno:
     VISION_FUENTE     rtsp://127.0.0.1:8554/mesa
     VISION_API        http://127.0.0.1:8020/api
-    VISION_REGISTRAR  0 = modo sombra (solo anota), 1 = registra turnos en la app
     VISION_EVENTOS    carpeta para fichas/registro de eventos (/srv/billar/videos/eventos)
 """
 from __future__ import annotations
@@ -22,7 +26,8 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -30,20 +35,23 @@ import cv2
 
 import numpy as np
 
+import clips
 from analizar_video import ficha
 from contacto import Contacto, primer_contacto
-from mesa import Mesa
+from mesa import SALIDA_ALTO, SALIDA_ANCHO, Mesa
 from tiros import OBS_HZ, Evento, SeguidorPartida
 
 FUENTE = os.environ.get("VISION_FUENTE", "rtsp://127.0.0.1:8554/mesa")
 API = os.environ.get("VISION_API", "http://127.0.0.1:8020/api").rstrip("/")
-REGISTRAR = os.environ.get("VISION_REGISTRAR", "0") == "1"
 CARPETA = Path(os.environ.get("VISION_EVENTOS", "/srv/billar/videos/eventos"))
 
 GUARDA_S = 45.0          # vídeo reciente que se conserva (jpg en memoria, ~300 MB) para mirar
                          # a 30 fps qué bola tocó primero la blanca
 CONTACTO_ANTES_S, CONTACTO_DESPUES_S = 0.5, 3.0
 FALTA_OBJETIVO = "No toca objetivo legal"
+LATIDO_S = 2.0
+SIN_SENAL_S = 5.0        # sin fotogramas nuevos este tiempo, la cámara no está emitiendo
+APP_CAIDA_REINTENTOS, APP_CAIDA_ESPERA_S = 10, 3.0
 
 log = logging.getLogger("vision")
 
@@ -60,6 +68,7 @@ class LectorUltimo:
         self._recientes: deque[tuple[float, np.ndarray]] = deque()
         self._lock = threading.Lock()
         self.conectado = False
+        self.tam = (0, 0)     # ancho y alto del fotograma
         threading.Thread(target=self._bucle, daemon=True).start()
 
     def _bucle(self) -> None:
@@ -85,11 +94,16 @@ class LectorUltimo:
         t = time.monotonic()
         with self._lock:
             self._fot, self._t = f, t
+            self.tam = (f.shape[1], f.shape[0])
         _, jpg = cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 85])
         with self._lock:
             self._recientes.append((t, jpg))
             while self._recientes[0][0] < t - GUARDA_S:
                 self._recientes.popleft()
+
+    @property
+    def emitiendo(self) -> bool:
+        return self.conectado and time.monotonic() - self._t < SIN_SENAL_S
 
     def ultimo(self):
         with self._lock:
@@ -107,8 +121,15 @@ def _api(metodo: str, ruta: str, datos: dict | None = None):
         data=json.dumps(datos).encode() if datos is not None else None,
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return json.loads(r.read() or b"null")
+    for quedan in reversed(range(APP_CAIDA_REINTENTOS)):
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return json.loads(r.read() or b"null")
+        except urllib.error.URLError as e:
+            # App reiniciándose: no ha recibido nada, repetir no duplica el turno
+            if not quedan or not isinstance(e.reason, ConnectionRefusedError):
+                raise
+            time.sleep(APP_CAIDA_ESPERA_S)
 
 
 def partida_en_curso() -> dict | None:
@@ -119,17 +140,45 @@ def partida_en_curso() -> dict | None:
     return max(en_curso, key=lambda p: p["fecha"])  # la más reciente
 
 
+@dataclass
+class Visto:
+    """Un tiro de la cámara con lo que se sabe de él."""
+    ev: Evento
+    contacto: Contacto | None = None
+    clip: Future | None = None        # mp4 codificándose en segundo plano
+    antelacion: float = 0.0           # segundos del clip antes de arrancar la blanca
+    duracion: float = 0.0
+
+
+@dataclass
+class Mando:
+    """Lo que ha decidido la persona en la app."""
+    automatico: bool = False
+    desde: datetime | None = None     # los tiros anteriores al cambio eran cosa suya
+    seguir: int | None = None         # partida ya empezada que hay que seguir
+
+    def apunta(self, ev: Evento) -> bool:
+        return self.automatico and (self.desde is None or _utc(ev.t_fin) >= self.desde)
+
+
+def pedir_mando(emitiendo: bool, partida_id: int | None) -> Mando:
+    r = _api("POST", "/camara/latido", {"emitiendo": emitiendo, "partida_id": partida_id})
+    return Mando(r["automatico"], datetime.fromisoformat(r["desde"]) if r["desde"] else None, r["seguir"])
+
+
 class Enlace:
     """Partida de la app que corresponde a la partida que se ve en la mesa.
 
     Se enlaza con el saque: a una partida creada antes y aún SIN turnos (así nunca se
     escriben tiros en una partida vieja que se quedó sin cerrar), o a una creada justo
-    después de sacar (CREAR_TARDE_S, o SOLO_SAQUE_S si no se ha tirado más). Mientras tanto los tiros esperan en `cola`.
+    después de sacar (CREAR_TARDE_S, o SOLO_SAQUE_S si no se ha tirado más). Mientras tanto
+    los tiros esperan en `cola`. También se enlaza cuando se pide en la app (`seguir`).
     """
 
     def __init__(self) -> None:
+        self.mando = Mando()
         self.partida_id: int | None = None
-        self.cola: list[tuple[Evento, Contacto | None]] = []
+        self.cola: list[Visto] = []
         self.vistos = 0           # tiros de esta partida ya tratados
         self.saque_utc: datetime | None = None
 
@@ -186,13 +235,14 @@ def _falta_id(nombre: str) -> int | None:
     return _faltas.get(nombre)
 
 
-def registrar(ev: Evento, enlace: Enlace, contacto: Contacto | None = None) -> dict:
+def registrar(v: Visto, enlace: Enlace) -> dict:
     """Registra el tiro como turno. Devuelve un resumen de lo hecho (o lo que se haría)."""
+    ev = v.ev
     if ev.saque:
         enlace.soltar()
         enlace.saque_utc = _utc(ev.t_fin)
     if enlace.partida_id is None and enlace.saque_utc is not None:
-        enlace.cola.append((ev, contacto))
+        enlace.cola.append(v)
         hecho = enlazar(enlace)
         if 8 in ev.metidas and enlace.partida_id is None:
             enlace.soltar()   # partida jugada sin la app: sus tiros no son de la siguiente
@@ -202,7 +252,7 @@ def registrar(ev: Evento, enlace: Enlace, contacto: Contacto | None = None) -> d
         return {"accion": "ninguna", "motivo": "no hay partida en curso"}
     if enlace.partida_id != p["id"]:
         return {"accion": "ninguna", "motivo": f"la partida {p['id']} no empezó con un saque visto por la cámara"}
-    return _anotar(p, ev, contacto, enlace)
+    return _anotar(p, v, enlace)
 
 
 def enlazar(enlace: Enlace) -> dict:
@@ -218,26 +268,47 @@ def enlazar(enlace: Enlace) -> dict:
         enlace.soltar()
         return {"accion": "ninguna", "motivo": f"la partida {p['id']} se creó mucho después del saque"}
     n = len(_api("GET", f"/partidas/{p['id']}/turnos"))
-    if n and tras_saque <= 0 and REGISTRAR:
+    auto = enlace.mando.automatico
+    # Con turnos y anterior al saque suele ser una partida vieja sin cerrar, salvo que sea de
+    # hace un momento y alguien haya apuntado a mano los tiros que se acaban de ver.
+    a_mano = n <= len(enlace.cola) and tras_saque > -SOLO_SAQUE_S
+    if n and tras_saque <= 0 and auto and not a_mano:
         return {"accion": "en cola", "motivo": f"la partida {p['id']} es anterior al saque y ya tiene {n} turnos"}
     enlace.partida_id = p["id"]
-    # Los primeros n tiros ya los ha apuntado alguien a mano (en sombra, siempre).
-    enlace.vistos = n if REGISTRAR else 0
+    # Los primeros n tiros ya los ha apuntado alguien a mano (sin automático, siempre).
+    enlace.vistos = n if auto else 0
+    for v in enlace.cola[:enlace.vistos]:
+        guardar_tiro(p["id"], v)
     pendientes, enlace.cola = enlace.cola[enlace.vistos:], []
     hechos = []
-    for ev, contacto in pendientes:
-        hechos.append(_anotar(p, ev, contacto, enlace))
-        if REGISTRAR:
+    for v in pendientes:
+        hechos.append(_anotar(p, v, enlace))
+        if auto:
             p = partida_en_curso()   # el turno cambia jugador y bola en mano
             if p is None or p["id"] != enlace.partida_id:
                 break
     return hechos[0] if len(hechos) == 1 else {"accion": "enlazada", "partida": enlace.partida_id, "turnos": hechos}
 
 
-def _anotar(p: dict, ev: Evento, contacto: Contacto | None, enlace: Enlace) -> dict:
+def seguir(enlace: Enlace) -> None:
+    """Engancha con la partida ya empezada que se ha pedido en la app, desde este momento."""
+    p = partida_en_curso()
+    if p is None or p["id"] != enlace.mando.seguir or p["id"] == enlace.partida_id:
+        return
+    for v in enlace.cola:      # vistos sin saber de qué partida eran, y ya apuntados a mano
+        guardar_tiro(p["id"], v)
+    enlace.soltar()
+    enlace.partida_id = p["id"]
+    enlace.vistos = len(_api("GET", f"/partidas/{p['id']}/turnos"))
+    log.info("siguiendo la partida %s, pedido en la app", p["id"])
+
+
+def _anotar(p: dict, v: Visto, enlace: Enlace) -> dict:
+    ev, contacto = v.ev, v.contacto
     jugador = p["siguiente_jugador_id"]
-    if not REGISTRAR:
-        # En sombra la persona apunta a mano, a menudo antes que la cámara: el jugador de
+    apunta = enlace.mando.apunta(ev)
+    if not apunta:
+        # La persona apunta a mano, a menudo antes que la cámara: el jugador de
         # este tiro es el del turno ya apuntado.
         turnos = _api("GET", f"/partidas/{p['id']}/turnos")
         if len(turnos) > enlace.vistos:
@@ -251,11 +322,59 @@ def _anotar(p: dict, ev: Evento, contacto: Contacto | None, enlace: Enlace) -> d
         "falta_ids": [falta] if falta else [],
         "bola_en_mano": bool(p.get("bola_en_mano")),
     }
-    if not REGISTRAR:
-        return {"accion": "sombra", "partida": p["id"], "turno": datos}
+    if not apunta:
+        guardar_tiro(p["id"], v)
+        return {"accion": "sin apuntar", "partida": p["id"], "turno": datos}
     r = _api("POST", f"/partidas/{p['id']}/turnos", datos)
+    guardar_tiro(p["id"], v, r.get("id"))
     return {"accion": "registrado", "partida": p["id"], "turno": datos, "respuesta": {
         k: r.get(k) for k in ("numero", "repite", "partida_finalizada", "siguiente_jugador_id")}}
+
+
+# ── Vídeo del tiro ────────────────────────────────────────────────────────────
+# Un solo hilo: codificar (~3 s) no retrasa los turnos, y la subida de un tiro siempre
+# va detrás de su codificación.
+_video = ThreadPoolExecutor(1, thread_name_prefix="video")
+
+
+def _posiciones(estado) -> dict:
+    """{bola: [x, y]} en fracción del ancho y el largo del tapete."""
+    if estado is None:
+        return {}
+    return {int(n): [round(float(x) / SALIDA_ANCHO, 4), round(float(y) / SALIDA_ALTO, 4)]
+            for n, (x, y) in estado.bolas.items()}
+
+
+def datos_tiro(v: Visto, inicio: datetime, turno_id: int | None = None) -> dict:
+    c = v.contacto
+    return {
+        "inicio": inicio.isoformat(), "duracion": round(v.duracion, 2), "antelacion": round(v.antelacion, 2),
+        "turno_id": turno_id, "saque": bool(v.ev.saque), "metidas": [int(n) for n in v.ev.metidas],
+        "toca": int(c.primera) if c and c.primera is not None else None, "toca_segura": bool(c and c.segura),
+        "antes": _posiciones(v.ev.antes), "despues": _posiciones(v.ev.despues),
+    }
+
+
+def guardar_tiro(partida_id: int, v: Visto, turno_id: int | None = None) -> None:
+    """Guarda en la app el tiro y su vídeo. Es un extra: si falla, el turno sigue apuntado."""
+    datos = datos_tiro(v, _utc(v.ev.t_inicio), turno_id)
+    _video.submit(_subir, partida_id, datos, v.clip)
+
+
+def _subir(partida_id: int, datos: dict, clip: Future | None) -> None:
+    try:
+        tiro = _api("POST", f"/partidas/{partida_id}/tiros", datos)
+        mp4 = clip.result() if clip is not None else None
+        if mp4:
+            subir_clip(tiro["id"], mp4)
+    except Exception:
+        log.exception("tiro sin vídeo en la app")
+
+
+def subir_clip(tiro_id: int, mp4: bytes) -> None:
+    req = urllib.request.Request(f"{API}/tiros/{tiro_id}/clip", method="PUT", data=mp4,
+                                 headers={"Content-Type": "video/mp4"})
+    urllib.request.urlopen(req, timeout=20).close()
 
 
 class Registrador(threading.Thread):
@@ -270,8 +389,8 @@ class Registrador(threading.Thread):
 
     def nuevo(self, ev: Evento, fase: str, mesa: Mesa | None) -> None:
         # El vídeo se coge ya: si la cola va atrasada, no caduca
-        tramo = (self.lector.tramo(ev.t_inicio - CONTACTO_ANTES_S, min(ev.t_inicio + CONTACTO_DESPUES_S, ev.t_fin))
-                 if ev.tipo == "tiro" and not ev.saque else [])
+        tramo = (self.lector.tramo(ev.t_inicio - clips.ANTES_S, ev.t_fin + clips.DESPUES_S)
+                 if ev.tipo == "tiro" else [])
         self.cola.put((ev, fase, mesa, tramo))
 
     def run(self) -> None:
@@ -286,16 +405,45 @@ class Registrador(threading.Thread):
             except Exception:
                 log.exception("evento sin registrar")
 
+    def latido(self) -> None:
+        """Avisa a la app de que la cámara sigue viva y recoge lo que manda la persona."""
+        antes = self.enlace.mando
+        self.enlace.mando = pedir_mando(self.lector.emitiendo, self.enlace.partida_id)
+        if self.enlace.mando.automatico != antes.automatico:
+            log.info("automático %s", "encendido" if self.enlace.mando.automatico else "apagado")
+
+    def latir(self) -> None:
+        caida = False
+        while True:
+            try:
+                self.latido()
+                caida = False
+            except (OSError, ValueError, KeyError) as e:   # manda lo último que se supo
+                if not caida:
+                    log.warning("sin respuesta de la app: %s", e)
+                caida = True
+            time.sleep(LATIDO_S)
+
     def _sondear(self) -> None:
-        """Saque visto y partida aún sin crear en la app: mirar si ya existe."""
-        if not self.enlace.cola:
-            return
+        """Con la mesa parada: ¿hay que seguir otra partida?, ¿existe ya la del saque visto?"""
         try:
+            if self.enlace.mando.seguir is not None:
+                seguir(self.enlace)
+            if not self.enlace.cola:
+                return
             hecho = enlazar(self.enlace)
             if hecho["accion"] != "en cola":
                 log.info("enlace %s", json.dumps(hecho, ensure_ascii=False))
         except (urllib.error.URLError, TimeoutError, ValueError) as e:
             log.warning("app no disponible: %s", e)
+
+    def _visto(self, ev: Evento, contacto: Contacto | None, tramo: list, mesa: Mesa | None) -> Visto:
+        v = Visto(ev, contacto)
+        de_partida = ev.saque or self.enlace.partida_id is not None or self.enlace.saque_utc is not None
+        if len(tramo) > 1 and mesa is not None and de_partida:   # el peloteo no se guarda
+            v.antelacion, v.duracion = ev.t_inicio - tramo[0][0], tramo[-1][0] - tramo[0][0]
+            v.clip = _video.submit(clips.clip, tramo, mesa, self.lector.tam)
+        return v
 
     def _tratar(self, ev: Evento, fase: str, mesa: Mesa | None, tramo: list) -> None:
         sello = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -307,14 +455,18 @@ class Registrador(threading.Thread):
             self.enlace.soltar()
         if ev.tipo == "tiro":
             contacto = None
+            cerca = [x for x in tramo if ev.t_inicio - CONTACTO_ANTES_S <= x[0] <= ev.t_inicio + CONTACTO_DESPUES_S]
             try:
-                contacto = mirar_contacto(ev, tramo, mesa) if mesa is not None else None
+                contacto = mirar_contacto(ev, cerca, mesa) if mesa is not None else None
             except Exception:   # sin contacto el tiro se registra igual, solo sin esa falta
                 log.exception("no se pudo mirar el contacto")
             if contacto is not None:
                 info["toca"] = {"primera": contacto.primera, "segura": bool(contacto.segura)}
             try:
-                info["app"] = registrar(ev, self.enlace, contacto)
+                self.latido()     # el interruptor puede haber cambiado hace un instante
+                if self.enlace.mando.seguir is not None:
+                    seguir(self.enlace)
+                info["app"] = registrar(self._visto(ev, contacto, tramo, mesa), self.enlace)
             except (urllib.error.URLError, TimeoutError, ValueError) as e:
                 info["app"] = {"accion": "error", "detalle": str(e)}
         log.info("evento %s", json.dumps(info, ensure_ascii=False))
@@ -330,11 +482,12 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     CARPETA.mkdir(parents=True, exist_ok=True)
     cv2.setNumThreads(2)   # con los 16 del server tarda lo mismo y gasta 2,5 veces más CPU
-    log.info("modo %s · fuente %s · api %s", "REGISTRO" if REGISTRAR else "SOMBRA", FUENTE, API)
+    log.info("fuente %s · api %s", FUENTE, API)
     lector = LectorUltimo(FUENTE)
     seg = SeguidorPartida(guardar_miniaturas=True)
     registrador = Registrador(lector)
     registrador.start()
+    threading.Thread(target=registrador.latir, daemon=True).start()
     periodo = 1.0 / OBS_HZ
     t_ultimo = 0.0
     while True:

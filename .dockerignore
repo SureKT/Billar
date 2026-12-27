@@ -1,6 +1,7 @@
 # Datos — la DB vive en volumen, nunca en la imagen
 billar.db
 *.db
+clips/
 
 # Frontend deps y build local (se reconstruye en la stage de build)
 frontend/node_modules/

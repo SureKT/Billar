@@ -1,14 +1,15 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { BolaPool } from '../Bola'
+import ClipTiro, { camaraDifiere } from './ClipTiro'
+import SelectorFaltas from './SelectorFaltas'
 import { api } from '../../api/client'
+import { FALTAS_AUTO, nombresFaltas } from '../../utils/faltas'
 
 const TEAM_COLOR = {
   1: 'var(--team1)',
   2: 'var(--team2)',
 }
-
-// Faltas que se gestionan automáticamente — no se muestran en el selector manual
-const FALTAS_AUTO = ['Blanca dentro (Scratch)', 'Bola 8 ilegal', 'Tres faltas consecutivas']
 
 function InsertarTurno({ despuesDe, partida, jugadores, equipo1Jugadores, equipo2Jugadores, faltas, onGuardar, onCancelar }) {
   const jugadoresPartida = jugadores.filter(j =>
@@ -16,7 +17,7 @@ function InsertarTurno({ despuesDe, partida, jugadores, equipo1Jugadores, equipo
   )
   const [jugadorId, setJugadorId] = useState(jugadoresPartida[0]?.id ?? null)
   const [bolas, setBolas] = useState([])
-  const [faltaId, setFaltaId] = useState(null)
+  const [faltasIds, setFaltasIds] = useState([])
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState(null)
 
@@ -24,8 +25,6 @@ function InsertarTurno({ despuesDe, partida, jugadores, equipo1Jugadores, equipo
   const bolaIds = esBola9
     ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-  const faltasVisibles = (faltas ?? []).filter(f => !FALTAS_AUTO.includes(f.nombre))
-
   function toggleBola(n) {
     setBolas(prev => prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n])
   }
@@ -34,7 +33,7 @@ function InsertarTurno({ despuesDe, partida, jugadores, equipo1Jugadores, equipo
     if (!jugadorId) return
     setGuardando(true); setError(null)
     try {
-      await onGuardar({ despues_de_numero: despuesDe, jugador_id: jugadorId, bolas_metidas: bolas, falta_id: faltaId })
+      await onGuardar({ despues_de_numero: despuesDe, jugador_id: jugadorId, bolas_metidas: bolas, falta_ids: faltasIds })
     } catch (e) {
       setError(e.message)
       setGuardando(false)
@@ -81,26 +80,7 @@ function InsertarTurno({ despuesDe, partida, jugadores, equipo1Jugadores, equipo
         </div>
       </div>
 
-      {/* Falta */}
-      <div>
-        <p style={{ fontSize: '11px', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 6 }}>Falta</p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-          <button onClick={() => setFaltaId(null)} style={{
-            padding: '4px 10px', borderRadius: 8, fontSize: '12px', fontWeight: 600,
-            border: faltaId === null ? '1.5px solid var(--accent)' : '1px solid var(--border)',
-            background: faltaId === null ? 'var(--accent-bg)' : 'var(--surface)',
-            color: faltaId === null ? 'var(--accent)' : 'var(--text-dim)', cursor: 'pointer',
-          }}>Sin falta</button>
-          {faltasVisibles.map(f => (
-            <button key={f.id} onClick={() => setFaltaId(f.id)} style={{
-              padding: '4px 10px', borderRadius: 8, fontSize: '12px', fontWeight: 600,
-              border: faltaId === f.id ? '1.5px solid #fca5a5' : '1px solid var(--border)',
-              background: faltaId === f.id ? 'rgba(252,165,165,.1)' : 'var(--surface)',
-              color: faltaId === f.id ? '#fca5a5' : 'var(--text-dim)', cursor: 'pointer',
-            }}>{f.nombre}</button>
-          ))}
-        </div>
-      </div>
+      <SelectorFaltas faltas={faltas} seleccionadas={faltasIds} onChange={setFaltasIds} />
 
       {error && <p style={{ fontSize: '12px', color: '#fca5a5', margin: 0 }}>⚠ {error}</p>}
 
@@ -121,7 +101,12 @@ function InsertarTurno({ despuesDe, partida, jugadores, equipo1Jugadores, equipo
 function EditorTurno({ turno, faltas, partida, jugadores, equipo1Jugadores, equipo2Jugadores, onGuardar, onCancelar }) {
   const [jugadorId, setJugadorId] = useState(turno.jugador_id)
   const [bolas, setBolas] = useState([...(turno.bolas_metidas ?? [])])
-  const [faltaId, setFaltaId] = useState(turno.falta_id ?? null)
+  // Las automáticas no se eligen: la app las vuelve a deducir al guardar
+  const [faltasIds, setFaltasIds] = useState(() => {
+    const auto = (faltas ?? []).filter(f => FALTAS_AUTO.includes(f.nombre)).map(f => f.id)
+    const ids = turno.faltas_ids?.length ? turno.faltas_ids : [turno.falta_id].filter(Boolean)
+    return ids.filter(f => !auto.includes(f))
+  })
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState(null)
 
@@ -133,8 +118,6 @@ function EditorTurno({ turno, faltas, partida, jugadores, equipo1Jugadores, equi
     ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
-  const faltasVisibles = (faltas ?? []).filter(f => !FALTAS_AUTO.includes(f.nombre))
-
   function toggleBola(n) {
     setBolas(prev =>
       prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n]
@@ -145,7 +128,7 @@ function EditorTurno({ turno, faltas, partida, jugadores, equipo1Jugadores, equi
     setGuardando(true)
     setError(null)
     try {
-      await onGuardar(turno.id, { jugador_id: jugadorId, bolas_metidas: bolas, falta_id: faltaId })
+      await onGuardar(turno.id, { jugador_id: jugadorId, bolas_metidas: bolas, falta_ids: faltasIds })
     } catch (e) {
       setError(e.message)
       setGuardando(false)
@@ -199,41 +182,7 @@ function EditorTurno({ turno, faltas, partida, jugadores, equipo1Jugadores, equi
         </div>
       </div>
 
-      {/* Selector de falta */}
-      <div>
-        <p style={{ fontSize: '11px', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 6 }}>
-          Falta
-        </p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-          <button
-            onClick={() => setFaltaId(null)}
-            style={{
-              padding: '4px 10px', borderRadius: 8, fontSize: '12px', fontWeight: 600,
-              border: faltaId === null ? '1.5px solid var(--accent)' : '1px solid var(--border)',
-              background: faltaId === null ? 'var(--accent-bg)' : 'var(--surface)',
-              color: faltaId === null ? 'var(--accent)' : 'var(--text-dim)',
-              cursor: 'pointer',
-            }}
-          >
-            Sin falta
-          </button>
-          {faltasVisibles.map(f => (
-            <button
-              key={f.id}
-              onClick={() => setFaltaId(f.id)}
-              style={{
-                padding: '4px 10px', borderRadius: 8, fontSize: '12px', fontWeight: 600,
-                border: faltaId === f.id ? '1.5px solid #fca5a5' : '1px solid var(--border)',
-                background: faltaId === f.id ? 'rgba(252,165,165,.1)' : 'var(--surface)',
-                color: faltaId === f.id ? '#fca5a5' : 'var(--text-dim)',
-                cursor: 'pointer',
-              }}
-            >
-              {f.nombre}
-            </button>
-          ))}
-        </div>
-      </div>
+      <SelectorFaltas faltas={faltas} seleccionadas={faltasIds} onChange={setFaltasIds} />
 
       {error && <p style={{ fontSize: '12px', color: '#fca5a5', margin: 0 }}>⚠ {error}</p>}
 
@@ -260,18 +209,24 @@ function EditorTurno({ turno, faltas, partida, jugadores, equipo1Jugadores, equi
 }
 
 export default function HistorialTurnos({
-  turnos, jugadores, faltas,
+  turnos, tiros = [], jugadores, faltas,
   equipo1Jugadores, equipo2Jugadores,
-  partida, onReload, modoEdicion = false, onSalirEdicion,
-  abiertoInicial = false,
+  partida, onReload, modoEdicion = false, onEntrarEdicion, onSalirEdicion,
+  abiertoInicial = false, editarInicial = null, automatico = false,
 }) {
-  const [mostrar, setMostrar] = useState(abiertoInicial)
-  const [editandoId, setEditandoId] = useState(null)
+  const [mostrar, setMostrar] = useState(abiertoInicial || editarInicial !== null)
+  const navigate = useNavigate()
+  const [editandoId, setEditandoId] = useState(editarInicial)
+  const [videoId, setVideoId] = useState(null)
+  const editorRef = useRef(null)
   const [insertandoDespuesDe, setInsertandoDespuesDe] = useState(null)
   const [confirmarEliminarId, setConfirmarEliminarId] = useState(null)
 
   // Al entrar en modo edición, abrir el historial: editar a ciegas (colapsado) confunde
   useEffect(() => { if (modoEdicion) setMostrar(true) }, [modoEdicion])
+
+  // Con la cámara apuntando, el historial es donde se ve lo que va anotando
+  useEffect(() => { if (automatico) setMostrar(true) }, [automatico])
 
   // Cerrar editores abiertos si se desactiva el modo edición
   if (!modoEdicion && (editandoId !== null || insertandoDespuesDe !== null || confirmarEliminarId !== null)) {
@@ -279,6 +234,15 @@ export default function HistorialTurnos({
     setInsertandoDespuesDe(null)
     setConfirmarEliminarId(null)
   }
+
+  // Al llegar desde el vídeo, llevar la vista al turno que se va a corregir
+  useEffect(() => {
+    if (editarInicial !== null) editorRef.current?.scrollIntoView({ block: 'start' })
+  }, [editarInicial])
+
+  const conVideo = tiros.filter(t => t.clip)
+  const tiroDe = Object.fromEntries(conVideo.filter(t => t.turno_id).map(t => [t.turno_id, t]))
+  const segVideo = Math.round(conVideo.reduce((s, t) => s + t.duracion, 0))
 
   async function handleGuardar(turnoId, datos) {
     await api.editarTurno(partida.id, turnoId, datos)
@@ -300,13 +264,18 @@ export default function HistorialTurnos({
 
   return (
     <div>
-      <button
-        className="btn btn-ghost btn-full"
-        onClick={() => setMostrar(v => !v)}
-        style={{ marginBottom: mostrar ? 8 : 0 }}
-      >
-        {mostrar ? '▲ Ocultar historial' : `▼ Historial (${turnos.length} turnos)`}
-      </button>
+      <div style={{ display: 'flex', gap: 8, marginBottom: mostrar ? 8 : 0 }}>
+        <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setMostrar(v => !v)}>
+          {mostrar ? '▲ Ocultar historial' : `▼ Historial (${turnos.length} turnos)`}
+        </button>
+        {conVideo.length > 0 && (
+          <button
+            className="btn btn-ghost" style={{ flexShrink: 0, color: 'var(--accent)' }}
+            onClick={() => navigate(`/partida/${partida.id}/video`)}
+            title="Ver la partida en vídeo, sin las esperas"
+          >▶ Vídeo {Math.floor(segVideo / 60)}:{String(segVideo % 60).padStart(2, '0')}</button>
+        )}
+      </div>
 
       {mostrar && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -344,14 +313,17 @@ export default function HistorialTurnos({
             const tColor = TEAM_COLOR[esEq1 ? 1 : 2]
             const jNombre = jugadores.find(j => j.id === t.jugador_id)?.nombre ?? `#${t.jugador_id}`
             const editando = editandoId === t.id
+            const tiro = tiroDe[t.id]
+            const viendo = !!tiro && (videoId === t.id || editando)   // al corregir, el vídeo delante
             // En la lista invertida, arr[idx+1] es el turno cronológicamente anterior (mostrado debajo)
             const turnoAnteriorCronologico = arr[idx + 1]
             const insertandoAqui = insertandoDespuesDe === turnoAnteriorCronologico?.numero
 
             const turnoCard = (
-              <div className="card" style={{
+              <div className="card" ref={editando ? editorRef : null} style={{
                 padding: '10px 14px', fontSize: '13px',
                 borderLeft: `3px solid ${tColor}`,
+                scrollMarginTop: 'calc(var(--nav-height) + 56px)',   // bajo la barra de edición
                 // Historiales largos (40+ turnos): el navegador omite el render
                 // de las filas fuera de viewport. contain-intrinsic-size reserva
                 // el alto para que el scrollbar no salte.
@@ -362,11 +334,11 @@ export default function HistorialTurnos({
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   marginBottom: (t.bolas_metidas?.length ?? 0) > 0 && !editando ? 8 : 0,
                 }}>
-                  <span style={{ fontWeight: 700, color: tColor }}>
+                  <span style={{ fontWeight: 700, color: tColor, whiteSpace: 'nowrap', marginRight: 8 }}>
                     <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>#{t.numero} </span>
                     {jNombre}
                   </span>
-                  <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4, alignItems: 'center' }}>
                     {t.bola_en_mano && (
                       <span className="badge" style={{ background: '#3d2c00', color: '#fcd34d', fontSize: '11px' }}>En mano</span>
                     )}
@@ -380,17 +352,29 @@ export default function HistorialTurnos({
                           ⚡ Respot · Bola 9 ilegal
                         </span>
                       )
-                      if (t.falta_id) return (
-                        <span className="badge" style={{ background: 'rgba(127,29,29,.5)', color: '#fca5a5', fontSize: '11px' }}>
-                          {faltas.find(f => f.id === t.falta_id)?.nombre ?? 'falta'}
+                      return nombresFaltas(t, faltas).map(nombre => (
+                        <span key={nombre} className="badge" style={{ background: 'rgba(127,29,29,.5)', color: '#fca5a5', fontSize: '11px' }}>
+                          {nombre}
                         </span>
-                      )
-                      return null
+                      ))
                     })()}
                     {t.falta_id && rachaFaltas[t.id] === 2 && (
                       <span className="badge" style={{ background: 'rgba(245,158,11,.18)', color: '#fbbf24', fontSize: '10px' }}>
                         ⚠ 2 seguidas
                       </span>
+                    )}
+                    {tiro && !editando && (
+                      <button
+                        onClick={() => setVideoId(viendo ? null : t.id)}
+                        title={camaraDifiere(tiro, t) ? 'Ver el tiro · la cámara vio otras bolas' : 'Ver el tiro'}
+                        aria-expanded={viendo}
+                        style={{
+                          background: viendo ? 'var(--accent-bg)' : 'none',
+                          border: `1px solid ${viendo ? 'var(--accent)' : camaraDifiere(tiro, t) ? '#fbbf24' : 'var(--border)'}`,
+                          borderRadius: 6, color: camaraDifiere(tiro, t) ? '#fbbf24' : 'var(--accent)',
+                          fontSize: '12px', padding: '2px 9px', lineHeight: 1.4,
+                        }}
+                      >▶</button>
                     )}
                     {modoEdicion && confirmarEliminarId === t.id && (
                       <>
@@ -458,6 +442,15 @@ export default function HistorialTurnos({
                     )}
                     {(t.bolas_metidas ?? []).map(n => <BolaPool key={n} numero={n} size={28} />)}
                   </div>
+                )}
+
+                {viendo && <ClipTiro tiro={tiro} turno={t} />}
+                {viendo && !editando && (
+                  <button
+                    className="btn btn-ghost btn-full"
+                    onClick={() => { onEntrarEdicion?.(); setEditandoId(t.id); setVideoId(null) }}
+                    style={{ marginTop: 8, padding: '7px', fontSize: 13, color: 'var(--text-dim)' }}
+                  >✎ Corregir turno</button>
                 )}
 
                 {editando && (

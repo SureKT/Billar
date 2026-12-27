@@ -1,8 +1,8 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { BolaPool } from '../Bola'
 import SelectorBolas from '../SelectorBolas'
+import { FALTAS_AUTO } from '../../utils/faltas'
 
-const FALTAS_OCULTAS = ['Blanca dentro (Scratch)', 'Bola 8 ilegal', 'Tres faltas consecutivas']
 const FALTA_PIN_BOLA9 = 'No toca objetivo legal'
 
 function nombre(id, jugadores) {
@@ -13,11 +13,15 @@ export default function FormularioTurno({
   partida, estado, turnos, jugadores, faltas,
   bolas, setBolas, faltasIds, setFaltasIds, faltasAutoIds,
   faltaPersonalId,
-  registrando, flash, onRegistrar, onDeshacer,
+  registrando, flash, onRegistrar, onDeshacer, automatico = false,
 }) {
   const [otrasFaltasOpen, setOtrasFaltasOpen] = useState(false)
   const [deshacerConfirm, setDeshacerConfirm] = useState(false)
   const deshacerTimer = useRef(null)
+  // Con la cámara apuntando, el formulario se pliega: a mano solo lo que ella no ve
+  const [aMano, setAMano] = useState(false)
+  const plegado = automatico && !aMano
+  useEffect(() => { setAMano(false) }, [automatico, turnos.length])
 
   // ── Valores derivados ────────────────────────────────────────────────────────
   const equipoActual     = partida.equipo1_jugadores.includes(partida.siguiente_jugador_id) ? 1 : 2
@@ -54,7 +58,7 @@ export default function FormularioTurno({
   // Faltas manuales ordenadas por frecuencia de la modalidad actual
   const freqKey = partida.modalidad === 'bola9' ? 'frecuencia_bola9' : 'frecuencia_bola8'
   const faltasManuales = (faltas ?? [])
-    .filter(f => !FALTAS_OCULTAS.includes(f.nombre))
+    .filter(f => !FALTAS_AUTO.includes(f.nombre))
     .sort((a, b) => {
       // La falta más habitual del jugador actual va primero
       if (faltaPersonalId) {
@@ -114,7 +118,7 @@ export default function FormularioTurno({
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
     <div className="card" style={{
-      display: 'flex', flexDirection: 'column', gap: 14,
+      display: 'flex', flexDirection: 'column', gap: plegado ? 6 : 14,
       ...(partida.bola_en_mano ? {
         boxShadow: '0 0 0 2px rgba(202,138,4,.6), 0 0 14px rgba(202,138,4,.15)',
       } : {}),
@@ -160,6 +164,7 @@ export default function FormularioTurno({
         </div>
       </div>
 
+      {!plegado && <>
       {/* Selector de bolas */}
       <div>
         <SelectorBolas
@@ -238,6 +243,8 @@ export default function FormularioTurno({
         )}
       </div>
 
+      </>}
+
       {/* Flash de error */}
       {flash && (
         <div style={{
@@ -251,22 +258,34 @@ export default function FormularioTurno({
 
       {/* Botones de acción */}
       <div style={{ display: 'flex', gap: 8 }}>
-        <button
-          className="btn btn-primary btn-full"
-          onClick={onRegistrar}
-          disabled={registrando}
-          style={{ padding: '15px', fontSize: '17px', borderRadius: 10, flex: 1 }}
-        >
-          {registrando ? 'Registrando…' : '✓ Confirmar turno'}
-        </button>
-        {turnos.length > 0 && (
+        {plegado ? (
+          <button className="btn btn-ghost btn-full" onClick={() => setAMano(true)} style={{ borderRadius: 10, flex: 1 }}>
+            ✎ Apuntar a mano
+          </button>
+        ) : (
+          <button
+            className="btn btn-primary btn-full"
+            onClick={onRegistrar}
+            disabled={registrando}
+            style={{ padding: '15px', fontSize: '17px', borderRadius: 10, flex: 1 }}
+          >
+            {registrando ? 'Registrando…' : '✓ Confirmar turno'}
+          </button>
+        )}
+        {automatico && aMano && (
+          <button
+            className="btn btn-ghost" onClick={() => { setBolas([]); setFaltasIds(new Set()); setAMano(false) }}
+            disabled={registrando} style={{ padding: '15px 14px', borderRadius: 10, flexShrink: 0 }}
+          >Cancelar</button>
+        )}
+        {turnos.length > 0 && !(automatico && aMano) && (
           <button
             className={`btn ${deshacerConfirm ? 'btn-danger' : 'btn-ghost'}`}
             onClick={handleDeshacer}
             disabled={registrando}
             title={deshacerConfirm ? 'Toca de nuevo para confirmar' : 'Deshacer último turno'}
             style={{
-              padding: '15px 14px', borderRadius: 10,
+              padding: plegado ? '9px 14px' : '15px 14px', borderRadius: 10,
               fontSize: deshacerConfirm ? '13px' : '20px',
               flexShrink: 0, minWidth: deshacerConfirm ? 76 : 56,
               position: 'relative', overflow: 'hidden',

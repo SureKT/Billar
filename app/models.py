@@ -103,6 +103,42 @@ class Turno(SQLModel, table=True):
         self.faltas_ids_json = json.dumps(value if value is not None else [])
 
 
+class Tiro(SQLModel, table=True):
+    """Lo que vio la cámara en un tiro: vídeo, bolas y posiciones (lo escribe vision/).
+
+    Es independiente del turno: el turno es lo que cuenta para la partida y se puede
+    corregir; el tiro queda como se vio, para poder compararlos.
+    """
+    id: Optional[int] = Field(default=None, primary_key=True)
+    partida_id: int = Field(foreign_key="partida.id", index=True)
+    # Turno que registró la propia cámara. Null si el turno se apuntó a mano: entonces se
+    # deduce por orden y bolas al listar (logic_tiros.emparejar).
+    turno_id: Optional[int] = Field(default=None, foreign_key="turno.id", index=True)
+    inicio: datetime                       # UTC, cuando arranca la blanca
+    duracion: float                        # segundos del clip
+    antelacion: float = Field(default=0)   # segundos del clip antes de `inicio`
+    saque: bool = Field(default=False)
+    metidas_json: str = Field(default="[]")
+    toca: Optional[int] = Field(default=None)        # primera bola que tocó la blanca
+    toca_segura: bool = Field(default=False)         # False: no se miró o hay duda
+    # {numero: [x, y]} con x, y en fracción del ancho y el largo del tapete
+    antes_json: str = Field(default="{}")
+    despues_json: str = Field(default="{}")
+    clip: bool = Field(default=False)      # ya hay vídeo en disco
+
+    @property
+    def metidas(self) -> list[int]:
+        return json.loads(self.metidas_json or "[]")
+
+
+class Camara(SQLModel, table=True):
+    """Ajuste de la cámara de la mesa: una sola fila (id=1), porque hay una sola mesa."""
+    id: int = Field(default=1, primary_key=True)
+    automatico: bool = Field(default=True)   # la cámara apunta los turnos
+    # Desde cuándo (UTC): un tiro anterior al cambio ya lo apuntó, o no, una persona
+    desde: Optional[datetime] = Field(default=None)
+
+
 class NombreEquipo(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     jugadores_key: str = Field(unique=True)  # sorted IDs joined by comma e.g. "1,3"

@@ -3,6 +3,7 @@ import { Routes, Route, useLocation } from 'react-router-dom'
 import Inicio from './pages/Inicio'
 import NuevaPartida from './pages/NuevaPartida'
 import Partida from './pages/Partida'
+import VerPartida from './pages/VerPartida'
 import Jugadores from './pages/Jugadores'
 import Estadisticas from './pages/Estadisticas'
 import Torneos from './pages/Torneos'
@@ -35,6 +36,7 @@ export default function App() {
             <Route path="/" element={<Inicio />} />
             <Route path="/nueva" element={<NuevaPartida />} />
             <Route path="/partida/:id" element={<Partida />} />
+            <Route path="/partida/:id/video" element={<VerPartida />} />
             <Route path="/jugadores" element={<Jugadores />} />
             <Route path="/stats" element={<Estadisticas />} />
             <Route path="/torneos" element={<Torneos />} />

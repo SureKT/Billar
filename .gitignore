@@ -23,6 +23,9 @@ key.pem
 # Superpowers brainstorm sessions
 .superpowers/
 
+# Vídeos de los tiros (CLIPS_DIR por defecto)
+/clips/
+
 # DB local — snapshot congelado; la canónica vive en el server (volumen Docker)
 billar.db
 *.db-journal

@@ -49,8 +49,13 @@ cámara ─RTSP→ MediaMTX ─→ servicio.py ── 5 observaciones/s ──�
    a la vez, un roce) no se marca nada.
 6. **Servicio** (`servicio.py`): registra cada `tiro` como turno en la partida en curso
    de la app. Solo se enlaza al ver el saque: a una partida sin turnos, o a una creada
-   hasta 2 min después (los tiros esperan en cola). `VISION_REGISTRAR=0` (por defecto) = modo sombra: anota lo que haría
-   en `eventos.jsonl` + fichas jpg, sin escribir en la app.
+   hasta 2 min después (los tiros esperan en cola), o cuando se pulsa «Seguir» en la app.
+   Solo apunta con el interruptor «Automático» de la app encendido, que le llega en la
+   respuesta del latido. Todo queda además en `eventos.jsonl` + fichas jpg.
+7. **Vídeo** (`clips.py`): cada tiro de una partida enlazada se guarda en la app
+   (`POST /api/partidas/{id}/tiros` + `PUT /api/tiros/{id}/clip`) con sus posiciones de antes y
+   después y un mp4 de ~0,5 MB. También sin «Automático»: no toca los turnos. Va en un hilo
+   aparte; si falla, el turno se apunta igual.
 
 ## Módulos
 
@@ -60,7 +65,8 @@ cámara ─RTSP→ MediaMTX ─→ servicio.py ── 5 observaciones/s ──�
 | `bolas.py` | Detección, rasgos de color y numeración de bolas; mapa de tapados. |
 | `tiros.py` | Observaciones, mapa de bolas, fases y eventos. |
 | `contacto.py` | Primera bola que toca la blanca, a 30 fps. |
-| `servicio.py` | Directo → turnos en la app (o modo sombra). |
+| `clips.py` | Fotogramas del tiro → mp4 recortado a la mesa. |
+| `servicio.py` | Directo → turnos en la app. |
 | `analizar_video.py` | Grabaciones → lista de eventos + fichas antes/después. Caché de observaciones en paralelo. |
 | `probar_mesa.py` | Depura la detección de la mesa sobre un vídeo o el directo. |
 | `dibujar.py` | Dibuja bolas numeradas sobre la mesa (depuración). |
@@ -74,10 +80,10 @@ cámara ─RTSP→ MediaMTX ─→ servicio.py ── 5 observaciones/s ──�
 # Analizar grabaciones (trozos seguidos = una sesión). --cache evita reextraer al ajustar la lógica
 .venv/bin/python analizar_video.py /tmp/salida /srv/billar/videos/mesa/2026-12-26_14-*.mp4 --desde 555 --cache /tmp/cache
 
-# Servicio en local contra el directo, modo sombra
-VISION_EVENTOS=/tmp/eventos .venv/bin/python servicio.py
+# Servicio en local contra el directo. Apunta turnos: usar una copia de la app
+VISION_API=http://127.0.0.1:8000/api VISION_EVENTOS=/tmp/eventos .venv/bin/python servicio.py
 ```
 
 Variables del servicio: `VISION_FUENTE` (rtsp://127.0.0.1:8554/mesa), `VISION_API`
-(http://127.0.0.1:8020/api), `VISION_REGISTRAR` (0/1), `VISION_EVENTOS`
+(http://127.0.0.1:8020/api), `VISION_EVENTOS`
 (/srv/billar/videos/eventos).

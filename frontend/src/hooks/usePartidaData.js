@@ -5,6 +5,7 @@ export function usePartidaData(id) {
   const [partida, setPartida]       = useState(null)
   const [estado, setEstado]         = useState(null)
   const [turnos, setTurnos]         = useState([])
+  const [tiros, setTiros]           = useState([])
   const [jugadores, setJugadores]   = useState([])
   const [faltas, setFaltas]         = useState([])
   const [stats, setStats]           = useState([])
@@ -14,18 +15,20 @@ export function usePartidaData(id) {
   const reload = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true)
     try {
-      const [p, t, j, f, s] = await Promise.all([
+      const [p, t, j, f, s, v] = await Promise.all([
         api.getPartida(id),
         api.getTurnos(id),
         api.getJugadores(),
         api.getFaltas(),
         api.getAllStats(),
+        api.getTiros(id).catch(() => []),   // el vídeo es un extra: sin él la partida va igual
       ])
       setPartida(p)
       setTurnos(Array.isArray(t) ? t : [])
       setJugadores(Array.isArray(j) ? j : [])
       setFaltas(Array.isArray(f) ? f : [])
       setStats(Array.isArray(s) ? s : [])
+      setTiros(Array.isArray(v) ? v : [])
       if (p) {
         const e = await api.getEstadoPartida(id)
         setEstado(e)
@@ -63,5 +66,5 @@ export function usePartidaData(id) {
     return () => clearInterval(timer)
   }, [partida?.estado, reload])
 
-  return { partida, estado, turnos, jugadores, faltas, stats, loading, reload, ultimoReload }
+  return { partida, estado, turnos, tiros, jugadores, faltas, stats, loading, reload, ultimoReload }
 }

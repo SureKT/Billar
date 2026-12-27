@@ -80,19 +80,20 @@ graba en `/srv/billar/videos/mesa/`. Código en `vision/` (README con el detalle
 | Numeración (blanco/negro/tono/brillo + asignación húngara; lisa/rayada por el blanco visible hasta el borde de la bola; bola quieta conserva número) | `bolas.py` | Hecho con luz de día. Las etiquetas lisa/rayada separan sin solape en 1663 recortes. **Sin probar con luz de noche** (prototipos de color medidos de día). |
 | Tiros: mapa de bolas que persiste bajo brazos; movimiento = bolas sueltas que ruedan (compensando el temblor de imagen); estado al reposar; comparación (metidas / movidas / aparecidas); cada tiro se confirma con un segundo estado | `tiros.py` | Hecho. Sobre las 4 grabaciones del 26-12 (4 partidas, ~32 min de juego): 88 tiros, ninguna bola contada dos veces, las bolas que quedan al final de cada partida coinciden con el vídeo y la 8 de la última partida cae en su tiro. Tiros rápidos (el jugador tira 1-2 s después de pararse la blanca) salen separados. |
 | Primera bola tocada por la blanca (30 fps) → falta "No toca objetivo legal" | `contacto.py` | Hecho. En las partidas 103-106 (75 tiros sin contar saques): 70 seguros, 5 dudosos, ninguna falta falsa; de las 2 faltas apuntadas, 1 segura y 1 dudosa (dos bolas casi a la vez). |
-| Servicio en directo (RTSP → tiros → POST turno en la partida en curso) | `servicio.py` + `Dockerfile` | Hecho, **modo sombra** (`VISION_REGISTRAR=0`): anota sin escribir en la app. |
+| Servicio en directo (RTSP → tiros → POST turno en la partida en curso) | `servicio.py` + `Dockerfile` | Hecho. Apunta los turnos si el interruptor «Automático» de la app está encendido (de serie, sí); los tiros y su vídeo se guardan siempre. |
 | Analizador sin conexión con fichas antes/después por evento | `analizar_video.py` | Hecho. |
 
 **Comparación con la app** (27-12, partidas 103-106, apuntadas a mano): 79 de 80 turnos con
 las mismas bolas; el otro es una falta sin tiro (tocar bolas con el cuerpo), que la cámara
 ve como `ajuste` y no registra. Reproduciendo las grabaciones a velocidad real contra una
-copia de la app en modo registro, 103-105 salen idénticas (jugadores, faltas y ganador).
+copia de la app, con la cámara apuntando, 103-105 salen idénticas (jugadores, faltas y ganador).
 Los turnos se registran 4-9 s después de pararse las bolas. Consumo con el stream activo:
 ~1,8 núcleos y ~1,2 GB (45 s de vídeo en memoria para mirar el contacto).
 
 Limitaciones conocidas:
 - La partida se puede crear en la app antes del saque o hasta 2 min después (15 min si solo
-  se ha sacado); los tiros vistos mientras tanto se recuperan. Más tarde no se anota nada.
+  se ha sacado); los tiros vistos mientras tanto se recuperan. Más tarde, o si la cámara no
+  vio el saque, hay que pulsar «Seguir» en la partida.
 - Solo Bola 8 (el rombo de Bola 9 no se reconoce como triángulo: no se anota nada).
 - Faltas manuales: falta de banda, tocar bolas, doble golpe, tronera incorrecta, pie en el
   suelo, bola fuera. Blanca dentro y 8 ilegal las aplica la app; objetivo ilegal, la cámara.
@@ -105,10 +106,38 @@ Limitaciones conocidas:
   sin probar con bolas, igual que el resto de bola 9.
 - La grabación continua no tiene borrado automático (~7 GB/h).
 
+## Interruptor «Automático»
+
+- Está en la página de la partida y **solo aparece con la cámara emitiendo** (y en bola 8). La
+  app no ve la cámara: `vision/` manda un latido cada 2 s (`POST /api/camara/latido`) con si hay
+  señal y qué partida sigue, y la respuesta le trae el ajuste. Sin latidos 10 s = sin cámara.
+- Es un ajuste de la mesa, no de la partida (hay una sola cámara): se recuerda para la siguiente.
+- Encendido, el formulario se pliega para no apuntar dos veces el mismo tiro; «Apuntar a mano»
+  queda para las faltas que la cámara no ve. Si se corta la señal, avisa y vuelve el formulario.
+- Al encenderlo a media partida solo cuentan los tiros que acaben después: los anteriores los
+  apuntó, o no, una persona.
+- «Seguir» engancha una partida ya empezada (cámara puesta tarde, servicio reiniciado). No se
+  ofrece sin turnos: el peloteo de antes del saque acabaría apuntado.
+- Si la app se está reiniciando, el turno se reintenta 30 s. Solo si rechaza la conexión: tras un
+  corte a medias podría estar ya apuntado.
+
+## Vídeo de cada tiro en la app
+
+- **Un clip por tiro, dos formas de verlo**: en el desplegable de cada turno (▶, junto a
+  «Corregir turno») y seguidos en `/partida/:id/video`, con una barra que marca bolas y faltas.
+  Se descartó un feed (repetiría la lista de turnos) y guardar la partida entera (casi todo son
+  esperas).
+- Tabla `Tiro`, separada de `Turno`: el turno se corrige, el tiro queda como lo vio la cámara.
+  Si no coinciden, el botón ▶ sale en ámbar y se dice qué bolas vio.
+- Si el turno lo apuntó la cámara, el enlace va guardado. Si se apuntó a mano, se deduce al
+  listar por orden y bolas (`app/logic_tiros.py`); una falta sin tiro se queda sin vídeo.
+- Tamaño medido (partidas 103-106): 79 tiros, 36 MB, 0,86 MB el mayor. Se guardan en
+  `CLIPS_DIR` y se borran con su partida.
+- `antes_json` / `despues_json`: posición de cada bola en fracción del tapete, para la mesa en
+  directo y las estadísticas de puntería.
+
 Ideas futuras (no ahora):
-- **Ver cada tiro con su vídeo en la app**: guardar un clip corto por turno. Pendiente de
-  decidir almacenamiento y compresión para no saturar el server (la grabación continua
-  ocupa ~7 GB/h a la calidad actual).
+- Mesa en directo en la página TV y estadísticas de puntería, con las posiciones guardadas.
 - GPU del PC (4060 Ti) solo si hiciera falta entrenar un modelo para leer números.
 
 ## Plan de la primera prueba (uno o dos fines de semana)

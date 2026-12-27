@@ -20,6 +20,8 @@ COPY --from=frontend /build/app/static ./app/static
 
 # DB fuera de la imagen (volumen). Override en compose.
 ENV DATABASE_URL=sqlite:////data/billar.db
+# Vídeos de los tiros: también en volumen (el compose los manda a su propia carpeta).
+ENV CLIPS_DIR=/data/clips
 
 EXPOSE 8000
 

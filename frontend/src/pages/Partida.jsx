@@ -3,9 +3,11 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { api } from '../api/client'
 import { usePartidaData } from '../hooks/usePartidaData'
 import { useMediaQuery } from '../hooks/useMediaQuery'
+import { useCamara } from '../hooks/useCamara'
 import BolasEquipo from '../components/partida/BolasEquipo'
 import ResultadoBanner from '../components/partida/ResultadoBanner'
 import FormularioTurno from '../components/partida/FormularioTurno'
+import BarraCamara from '../components/partida/BarraCamara'
 import HistorialTurnos from '../components/partida/HistorialTurnos'
 import { toastLogrosNuevos } from '../utils/toast'
 import { parseFecha, localInputAUtc } from '../utils/fecha'
@@ -15,7 +17,11 @@ export default function Partida() {
   const navigate = useNavigate()
   const location = useLocation()
   const desktop = useMediaQuery('(min-width: 1024px)')
-  const { partida, estado, turnos, jugadores, faltas, stats, loading, reload, ultimoReload } = usePartidaData(id)
+  const { partida, estado, turnos, tiros, jugadores, faltas, stats, loading, reload, ultimoReload } = usePartidaData(id)
+
+  // La cámara solo sabe de bola 8
+  const { camara, cambiarAutomatico } = useCamara(partida?.estado === 'en_curso' && partida?.modalidad === 'bola8')
+  const automatico = !!camara?.emitiendo && camara.automatico && (camara.partida_id === partida?.id || turnos.length === 0)
 
   const [bolas, setBolas]             = useState([])
   const [faltasIds, setFaltasIds]     = useState(new Set())
@@ -28,7 +34,9 @@ export default function Partida() {
   const [menuAbierto, setMenuAbierto] = useState(false)
   const [flash, setFlash]             = useState(null)
   const [editandoTiempos, setEditandoTiempos] = useState(false)
-  const [editandoTurnos, setEditandoTurnos] = useState(false)
+  // Desde «Ver partida» se llega con el turno a corregir ya elegido
+  const [editarTurno] = useState(location.state?.editarTurno ?? null)
+  const [editandoTurnos, setEditandoTurnos] = useState(editarTurno !== null)
   const [fechaEdit, setFechaEdit]     = useState('')
   const [fechaFinEdit, setFechaFinEdit] = useState('')
   const [guardandoTiempos, setGuardandoTiempos] = useState(false)
@@ -86,6 +94,14 @@ export default function Partida() {
     setFaltasAutoIds(nuevasAuto)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bolas, faltas, partida?.modalidad, partida?.equipo1_grupo, estado, turnos.length])
+
+  // ── La cámara acaba de apuntar: lo que hubiera a medio marcar era ese mismo tiro ──
+  useEffect(() => {
+    if (!automatico) return
+    setBolas([])
+    setFaltasIds(new Set())
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnos.length])
 
   // ── Wake lock: pantalla encendida mientras la partida está en curso ───────────
   useEffect(() => {
@@ -529,6 +545,14 @@ export default function Partida() {
             </>
           )}
 
+          {!finalizada && (
+            <BarraCamara
+              camara={camara} partida={partida} hayTurnos={turnos.length > 0}
+              onCambiar={activo => cambiarAutomatico(activo, partida.id)
+                .catch(err => setFlash({ texto: err.message, tipo: 'error' }))}
+            />
+          )}
+
           {/* Formulario del turno */}
           {!finalizada && partida.siguiente_jugador_id && (
             <FormularioTurno
@@ -547,6 +571,7 @@ export default function Partida() {
               flash={flash}
               onRegistrar={registrar}
               onDeshacer={deshacer}
+              automatico={automatico}
             />
           )}
         </div>
@@ -555,6 +580,7 @@ export default function Partida() {
         <div style={{ minWidth: 0 }}>
           <HistorialTurnos
             turnos={turnos}
+            tiros={tiros}
             jugadores={jugadores}
             faltas={faltas}
             equipo1Jugadores={partida.equipo1_jugadores}
@@ -562,8 +588,11 @@ export default function Partida() {
             partida={partida}
             onReload={reload}
             modoEdicion={editandoTurnos}
+            onEntrarEdicion={() => setEditandoTurnos(true)}
             onSalirEdicion={() => setEditandoTurnos(false)}
+            editarInicial={editarTurno}
             abiertoInicial={desktop}
+            automatico={automatico}
           />
         </div>
       </div>
