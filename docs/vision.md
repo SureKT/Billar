@@ -1,8 +1,7 @@
 # Visión por ordenador — anotar turnos solos
 
-Traspaso desde la sesión `vibo` (26-11-2026). Nada construido todavía: esto es la idea, el
-alcance y el plan de la primera prueba, para arrancar en la sesión `billar` sin perder
-contexto.
+Traspaso desde la sesión `vibo` (26-11-2026). Desde el 26-12-2026 hay sistema construido
+en `vision/` (ver "Estado" abajo); el resto del doc es la idea, el alcance y las decisiones.
 
 ## Por qué
 
@@ -48,6 +47,58 @@ antes de integrar.
 - Grabación con el **móvil desde arriba**, fijo en un soporte, viendo la mesa entera.
 - La luz importa: reflejos en las bolas y sombras del jugador son el ruido principal.
 
+## Decisiones tomadas (26-11-2026)
+
+- **Cámara cenital**, colgada de la L del techo sobre el centro de la mesa; la mesa entera
+  cabe en plano con la lente normal. Descartada la vista oblicua desde el lado corto
+  (escorzo: bolas del fondo ~25 px y aplastadas, oclusiones, jugadores en medio).
+- **Móvil Android, enchufado** (cable USB-C largo, sin funda, pantalla apagada, carga
+  limitada al 80-85 % si el móvil lo permite). **1080p 30 fps** para sesiones largas
+  (calienta menos que 4K; ~45-50 px por bola basta). Exposición y enfoque bloqueados,
+  estabilización desactivada.
+- **Streaming desde ya** (montado 26-11-2026): el móvil emite con *IP Webcam* (RTSP) y un
+  contenedor **MediaMTX** en el homelab tira de él por Tailscale, **graba** en
+  `/srv/billar/videos/mesa/` y re-sirve en `rtsp://127.0.0.1:8554/mesa`. Así las
+  grabaciones de desarrollo son exactamente la imagen que llegará en directo. El código de
+  `vision/` acepta archivo o URL indistintamente; el directo es cambiar la fuente.
+  Doc: repo homelab `docs/mediamtx.md`.
+- **Registro automático, sin confirmación**: al detectar el fin de un tiro se hace
+  `POST /partidas/{id}/turnos` con `jugador_id = partida.siguiente_jugador_id`; el SSE
+  existente actualiza los móviles. Las correcciones (faltas de contacto no detectadas,
+  errores de detección) se hacen con la edición de turnos que ya tiene la app
+  (`/turnos/{id}/editar`, `/insertar`, `/eliminar`, deshacer último).
+
+## Estado (26-12-2026)
+
+Cámara montada en la L del techo (vertical, 1080x1920, mesa entera centrada). MediaMTX
+graba en `/srv/billar/videos/mesa/`. Código en `vision/` (README con el detalle):
+
+| Pieza | Archivo | Estado |
+|---|---|---|
+| Calibración automática de la mesa (color del tapete → rectas por lado → homografía; recalibra sola si se mueve) | `mesa.py` | Hecho. 94-97 % de fotogramas detectados con jugadores encima; esquinas ±2 px; sin recalibraciones falsas. |
+| Detección de bolas (no-tapete en el lecho, grupos por distancia/k-means, troneras excluidas; brazos/cuerpos que cruzan el cojín = tapado) | `bolas.py` | Hecho. 16/16 en referencia. La franja oscura del cojín (se ve por perspectiva, 12-18 px) se mide en cada lado y cuenta como tapete: bolas pegadas a banda y en la boca de tronera se ven enteras. |
+| Numeración (blanco/negro/tono/brillo + asignación húngara; la rayada de cada pareja es la de más blanco; bola quieta conserva número) | `bolas.py` | Hecho con luz de día. **Sin probar con luz de noche** (prototipos de color medidos de día). |
+| Tiros: mapa de bolas que persiste bajo brazos; movimiento = bolas sueltas que ruedan (compensando el temblor de imagen); estado al reposar; comparación (metidas / movidas / aparecidas); cada tiro se confirma con un segundo estado | `tiros.py` | Hecho. Sobre las 4 grabaciones del 26-12 (4 partidas, ~32 min de juego): 88 tiros, ninguna bola contada dos veces, las bolas que quedan al final de cada partida coinciden con el vídeo y la 8 de la última partida cae en su tiro. Tiros rápidos (el jugador tira 1-2 s después de pararse la blanca) salen separados. |
+| Servicio en directo (RTSP → tiros → POST turno en la partida en curso) | `servicio.py` + `Dockerfile` | Hecho, **modo sombra** (`VISION_REGISTRAR=0`): anota sin escribir en la app. |
+| Analizador sin conexión con fichas antes/después por evento | `analizar_video.py` | Hecho. |
+
+Limitaciones conocidas:
+- La partida tiene que estar creada en la app **antes del saque**: el servicio solo se
+  engancha a una partida en curso sin turnos al ver su saque.
+- Solo Bola 8 (el rombo de Bola 9 no se reconoce como triángulo: no se anota nada).
+- Faltas de contacto (primera bola tocada, banda tras contacto) siguen siendo manuales;
+  blanca dentro y 8 ilegal las aplica la app sola.
+- Los tiros se anotan ~5 s después de pararse las bolas (2 s de reposo + 3 s de
+  confirmación).
+- Luz de noche sin probar (prototipos de color medidos de día).
+- La grabación continua no tiene borrado automático (~7 GB/h).
+
+Ideas futuras (no ahora):
+- **Ver cada tiro con su vídeo en la app**: guardar un clip corto por turno. Pendiente de
+  decidir almacenamiento y compresión para no saturar el server (la grabación continua
+  ocupa ~7 GB/h a la calidad actual).
+- GPU del PC (4060 Ti) solo si hiciera falta entrenar un modelo para leer números.
+
 ## Plan de la primera prueba (uno o dos fines de semana)
 
 1. Grabar varias partidas desde arriba con el móvil, sin integración de ningún tipo.
@@ -65,9 +116,14 @@ por ejemplo `/srv/billar/videos`.
 
 ## Cómo quiere trabajar Gerard en este proyecto
 
-- Quiere **entender qué ocurre y por qué** en cada paso: qué técnica se usa, qué
-  alternativas hay, por qué falla algo. Explicar antes de implementar.
-- **No quiere escribir el código él**: Claude implementa, pero en pasos pequeños y
-  explicados, para que Gerard decida y aprenda cómo funciona la visión por dentro.
+- **Prioridad (desde 26-12-2026): tener el sistema montado y funcionando** antes que
+  aprender cada técnica a fondo. Claude implementa y avanza; explicaciones breves del
+  porqué de cada decisión, sin frenar para pedir permiso en lo técnico.
+- **No quiere escribir el código él**: Claude implementa.
+- **Calibración de la mesa automática, siempre**: el móvil no queda igual cada vez que
+  se coloca y la mesa se mueve con golpes; nada de marcar esquinas a mano.
+- Hardware: el PC de Gerard (RTX 4060 Ti) suele estar encendido cuando se juega, pero
+  el sistema corre en el server (siempre encendido). La GPU solo tendría sentido para
+  entrenar un modelo (p. ej. YOLO para números de bola) si la visión clásica no basta.
 - La app de billar se usa en casa con amigos; el resultado debería poder publicarse y
   servir de portfolio (un vídeo de la mesa con el marcador actualizándose solo).
