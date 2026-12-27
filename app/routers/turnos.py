@@ -44,6 +44,35 @@ def _aplicar_auto_scratch(session: Session, partida: Partida, bolas: list[int], 
     return falta_id
 
 
+# Las deduce logic.py en cada evaluación: no son algo que haya pasado en el turno, así que
+# no se arrastran al recalcular (corregir un turno anterior puede dejarlas sin sentido).
+FALTAS_DEDUCIDAS = ("Bola 8 ilegal", "Tres faltas consecutivas")
+
+
+def _mas_grave(session: Session, faltas_ids: list[int]) -> Optional[int]:
+    """La falta que cuenta para la partida: la primera que la pierde o, si no hay, la primera."""
+    pierden = set(session.exec(select(Falta.id).where(Falta.penalizacion == "pierde_partida")).all())
+    return next((f for f in faltas_ids if f in pierden), faltas_ids[0] if faltas_ids else None)
+
+
+def _poner_faltas(session: Session, partida: Partida, turno: Turno, faltas_ids: list[int]) -> None:
+    """Guarda todas las faltas del turno (con la blanca dentro autodetectada) y la que cuenta."""
+    scratch = _aplicar_auto_scratch(session, partida, turno.bolas_metidas, None)
+    turno.faltas_ids = list(dict.fromkeys(([scratch] if scratch else []) + faltas_ids))
+    turno.falta_id = _mas_grave(session, turno.faltas_ids)
+
+
+def _quitar_deducidas(session: Session, turno: Turno, deducidas: dict[str, int]) -> None:
+    """Deja en el turno solo las faltas que se apuntaron, para volver a evaluarlo."""
+    apuntadas = [f for f in turno.faltas_ids if f not in deducidas.values()]
+    if apuntadas:
+        turno.falta_id = _mas_grave(session, apuntadas)
+    elif turno.falta_id == deducidas.get("Bola 8 ilegal"):
+        turno.falta_id = None
+    # Turnos antiguos sin lista de faltas: con «Tres faltas consecutivas» no se sabe cuál
+    # fue la tercera, se queda como está.
+
+
 def _reset_y_replay(session: Session, partida: Partida) -> dict:
     """Resetea la partida al estado inicial y re-evalúa todos sus turnos en orden.
 
@@ -72,8 +101,12 @@ def _reset_y_replay(session: Session, partida: Partida) -> dict:
         select(Turno).where(Turno.partida_id == partida.id).order_by(Turno.numero)
     ).all()
 
+    deducidas = {f.nombre: f.id for f in session.exec(
+        select(Falta).where(Falta.nombre.in_(FALTAS_DEDUCIDAS))).all()}
+
     ultimo_resultado: dict = {}
     for t in todos_turnos:
+        _quitar_deducidas(session, t, deducidas)
         ultimo_resultado = evaluar_turno(session, partida, t)
         if partida.estado == "finalizada":
             break
@@ -93,6 +126,11 @@ class TurnoCreate(BaseModel):
     bola_en_mano: bool = False
 
 
+def _todas(datos) -> list[int]:
+    """Faltas que envía el cliente: la lista completa o, si no la manda, solo falta_id."""
+    return ([datos.falta_id] if datos.falta_id else []) + datos.falta_ids
+
+
 class TurnoResponse(BaseModel):
     id: int
     partida_id: int
@@ -103,6 +141,7 @@ class TurnoResponse(BaseModel):
     bola_en_mano: bool
     es_respot: bool = False
     bolas_metidas: list[int]
+    faltas_ids: list[int] = []     # todas las del turno; falta_id es la que cuenta
     # Resultado de la evaluación
     grupos_asignados: bool = False
     partida_finalizada: bool = False
@@ -110,6 +149,22 @@ class TurnoResponse(BaseModel):
     siguiente_jugador_id: Optional[int] = None
     bola_en_mano_siguiente: bool = False
     logros_nuevos: list[LogroNuevo] = []
+
+
+def _respuesta(t: Turno, **resultado) -> TurnoResponse:
+    return TurnoResponse(
+        id=t.id,
+        partida_id=t.partida_id,
+        jugador_id=t.jugador_id,
+        falta_id=t.falta_id,
+        numero=t.numero,
+        repite=t.repite,
+        bola_en_mano=t.bola_en_mano,
+        es_respot=t.es_respot,
+        bolas_metidas=t.bolas_metidas,
+        faltas_ids=t.faltas_ids,
+        **resultado,
+    )
 
 
 @router.get("/{partida_id}/turnos", response_model=list[TurnoResponse])
@@ -120,20 +175,7 @@ def listar_turnos(partida_id: int, session: Session = Depends(get_session)):
     turnos = session.exec(
         select(Turno).where(Turno.partida_id == partida_id).order_by(Turno.numero)
     ).all()
-    return [
-        TurnoResponse(
-            id=t.id,
-            partida_id=t.partida_id,
-            jugador_id=t.jugador_id,
-            falta_id=t.falta_id,
-            numero=t.numero,
-            repite=t.repite,
-            bola_en_mano=t.bola_en_mano,
-            es_respot=t.es_respot,
-            bolas_metidas=t.bolas_metidas,
-        )
-        for t in turnos
-    ]
+    return [_respuesta(t) for t in turnos]
 
 
 @router.post("/{partida_id}/turnos", response_model=TurnoResponse, status_code=201)
@@ -177,24 +219,15 @@ def registrar_turno(
     nombres_map = _jugadores_de_partida(session, partida_id)
     antes_map = snapshot_logros(list(nombres_map.keys()), session)
 
-    # Auto-detección: blanca dentro (ver _aplicar_auto_scratch)
-    falta_id = _aplicar_auto_scratch(session, partida, datos.bolas_metidas, datos.falta_id)
-
     turno = Turno(
         partida_id=partida_id,
         jugador_id=datos.jugador_id,
-        falta_id=falta_id,
         numero=numero,
         bola_en_mano=datos.bola_en_mano,
         repite=False,
     )
     turno.bolas_metidas = datos.bolas_metidas
-    # Guardar todas las faltas del turno (falta_ids incluye las automáticas del frontend)
-    # Si el frontend envía la lista completa la usamos; si no, derivamos de falta_id
-    todas_faltas = list(dict.fromkeys(datos.falta_ids))  # dedup preservando orden
-    if falta_id and falta_id not in todas_faltas:
-        todas_faltas.insert(0, falta_id)
-    turno.faltas_ids = todas_faltas
+    _poner_faltas(session, partida, turno, _todas(datos))
 
     session.add(turno)
     session.flush()
@@ -208,15 +241,8 @@ def registrar_turno(
 
     logros_nuevos = calcular_logros_nuevos(antes_map, nombres_map, session)
 
-    return TurnoResponse(
-        id=turno.id,
-        partida_id=turno.partida_id,
-        jugador_id=turno.jugador_id,
-        falta_id=turno.falta_id,
-        numero=turno.numero,
-        repite=turno.repite,
-        bola_en_mano=turno.bola_en_mano,
-        bolas_metidas=turno.bolas_metidas,
+    return _respuesta(
+        turno,
         grupos_asignados=resultado["grupos_asignados"],
         partida_finalizada=resultado["partida_finalizada"],
         ganador_equipo=resultado["ganador_equipo"],
@@ -231,6 +257,7 @@ class TurnoInsertar(BaseModel):
     jugador_id: int
     bolas_metidas: list[int] = []
     falta_id: Optional[int] = None
+    falta_ids: list[int] = []
     bola_en_mano: bool = False
 
 
@@ -261,18 +288,15 @@ def insertar_turno(
         session.add(t)
     session.flush()
 
-    # Crear el nuevo turno (con auto-detección de scratch, igual que al registrar)
-    falta_id = _aplicar_auto_scratch(session, partida, datos.bolas_metidas, datos.falta_id)
     nuevo = Turno(
         partida_id=partida_id,
         jugador_id=datos.jugador_id,
-        falta_id=falta_id,
         numero=datos.despues_de_numero + 1,
         bola_en_mano=datos.bola_en_mano,
         repite=False,
     )
     nuevo.bolas_metidas = datos.bolas_metidas
-    nuevo.faltas_ids = [falta_id] if falta_id else []
+    _poner_faltas(session, partida, nuevo, _todas(datos))
     session.add(nuevo)
     session.flush()
 
@@ -287,16 +311,13 @@ def insertar_turno(
     turnos_final = session.exec(
         select(Turno).where(Turno.partida_id == partida_id).order_by(Turno.numero)
     ).all()
-    return [TurnoResponse(
-        id=t.id, partida_id=t.partida_id, jugador_id=t.jugador_id,
-        falta_id=t.falta_id, numero=t.numero, repite=t.repite,
-        bola_en_mano=t.bola_en_mano, bolas_metidas=t.bolas_metidas,
-    ) for t in turnos_final]
+    return [_respuesta(t) for t in turnos_final]
 
 
 class TurnoEdit(BaseModel):
     bolas_metidas: list[int]
     falta_id: Optional[int] = None
+    falta_ids: list[int] = []
     jugador_id: Optional[int] = None
 
 
@@ -321,13 +342,11 @@ def editar_turno(
         if not session.get(Bola, b):
             raise HTTPException(status_code=400, detail=f"Bola {b} no existe")
 
-    # Aplicar los cambios al turno (con auto-detección de scratch, igual que al registrar)
+    # Aplicar los cambios al turno
     if datos.jugador_id is not None:
         turno.jugador_id = datos.jugador_id
-    falta_id = _aplicar_auto_scratch(session, partida, datos.bolas_metidas, datos.falta_id)
     turno.bolas_metidas = datos.bolas_metidas
-    turno.falta_id = falta_id
-    turno.faltas_ids = [falta_id] if falta_id else []
+    _poner_faltas(session, partida, turno, _todas(datos))
 
     # Resetear partida al estado inicial y hacer replay completo
     ultimo_resultado = _reset_y_replay(session, partida)
@@ -346,17 +365,7 @@ def editar_turno(
         "bola_en_mano_siguiente": partida2.bola_en_mano,
     }
 
-    return TurnoResponse(
-        id=turno.id,
-        partida_id=turno.partida_id,
-        jugador_id=turno.jugador_id,
-        falta_id=turno.falta_id,
-        numero=turno.numero,
-        repite=turno.repite,
-        bola_en_mano=turno.bola_en_mano,
-        bolas_metidas=turno.bolas_metidas,
-        **turno_resultado,
-    )
+    return _respuesta(turno, **turno_resultado)
 
 
 @router.post("/{partida_id}/turnos/{turno_id}/eliminar", status_code=204)
