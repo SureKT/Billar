@@ -465,7 +465,12 @@ class SeguidorPartida:
         self.estado = nuevo
         self._obs_estado = obs
         self._t_estado = obs.t
+        fase_antes = self.fase
         evs = self._comparar(anterior, nuevo, t_ini, rodaron, forzado)
+        if nuevo.triangulo and fase_antes == "juego" and self.fase == "preparacion":
+            # Se numeró con las bolas en juego de la partida anterior (a veces solo la
+            # blanca); el triángulo lleva las 16.
+            self.estado = self._estado(obs)
         for e in evs:
             if e.tipo == "tiro":
                 self._por_confirmar = e   # se emite al confirmarlo con el siguiente estado
@@ -540,9 +545,10 @@ class SeguidorPartida:
                 # Saque: se deshace el triángulo. Metidas = las 16 menos las que quedan.
                 metidas = sorted(set(range(16)) - nuevo.numeros)
                 # Un saque mueve la blanca y abre el triángulo; recolocarlo a mano mueve
-                # dos o tres bolas y tapa otras.
+                # dos o tres bolas y tapa otras. Las bolas apiñadas del triángulo a menudo
+                # no se identifican una a una: tras el saque salen como aparecidas.
                 blanca_saque = 0 in movidas or 0 in metidas or 0 in aparecidas
-                abiertas = len([n for n in movidas if n != 0])
+                abiertas = len([n for n in movidas + aparecidas if n != 0])
                 if (len(metidas) > METIDAS_MAX_SAQUE or not rodaron or not blanca_saque
                         or abiertas < SAQUE_MIN_MOVIDAS):
                     return [ev("preparacion", metidas=metidas)]

@@ -110,7 +110,8 @@ def registrar(ev: Evento, enlace: Enlace) -> dict:
         return {"accion": "ninguna", "motivo": "no hay partida en curso"}
     if ev.saque:
         turnos = _api("GET", f"/partidas/{p['id']}/turnos")
-        if turnos:
+        # En sombra el saque lo apunta la persona a mano y puede ir por delante de la cámara
+        if turnos and REGISTRAR:
             return {"accion": "ninguna", "motivo": f"saque visto, pero la partida {p['id']} ya tiene "
                     f"{len(turnos)} turnos: crea la partida en la app antes de sacar"}
         enlace.partida_id = p["id"]

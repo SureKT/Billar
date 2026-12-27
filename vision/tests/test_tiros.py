@@ -318,3 +318,29 @@ def test_temblor_de_imagen_no_funde_tiros():
     sim.tiro(b, c)
     sim.reposo(c)
     assert [t.metidas for t in _tiros(sim)] == [[3], [6]]
+
+
+def test_saque_tras_peloteo_sin_8_se_reconoce():
+    """Peloteo previo con pocas bolas (todas metidas, sin 8): el triángulo se monta cuando
+    solo la blanca está "en juego" y el saque debe reconocerse igualmente (caso real 27-12)."""
+    sim = Simulador()
+    a = {n: p for n, p in disperso().items() if n in (0, 3, 5, 7)}
+    sim.reposo(a)
+    for n in (3, 5, 7):
+        d = {k: p for k, p in a.items() if k != n}
+        d[0] = (a[0][0] + 40, a[0][1] + 60)
+        sim.tiro(a, d)
+        sim.reposo(d)
+        a = d
+    assert sim.seg.fase == "juego"
+    sim.reposo({}, 1, tapados=[(380, 700, 900)])
+    sim.reposo({}, 3)
+    tri = triangulo()
+    sim.reposo(tri)
+    assert sim.seg.fase == "preparacion"
+    tras_saque = {n: p for n, p in disperso().items() if n != 11}
+    sim.tiro(tri, tras_saque, pasos=8)
+    sim.reposo(tras_saque)
+    saques = [e for e in _tiros(sim) if e.saque]
+    assert len(saques) == 1 and saques[0].metidas == [11]
+    assert sim.seg.fase == "juego"
