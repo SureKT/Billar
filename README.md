@@ -79,6 +79,7 @@ Soporta **Bola 8** y **Bola 9** con lógica completa y automática.
 ### Modo TV
 - Vista de espectador de pantalla completa
 - Muestra ranking en tiempo real, racha actual y forma reciente de cada jugador
+- Con la cámara de la mesa: dibujo con las bolas donde han quedado y repetición de cada tiro; al ganar, el vídeo del último tiro
 - **Share card de torneo:** podio, tabla de clasificación con barras de puntos, compartible
 
 ### Torneos
@@ -119,6 +120,8 @@ Soporta **Bola 8** y **Bola 9** con lógica completa y automática.
 
 ### Edición retroactiva
 - Editar, insertar o eliminar cualquier turno re-evalúa toda la secuencia posterior automáticamente
+- Si la corrección cambia a quién le tocaba después, propone reasignar esos turnos (y avisa si cambia el ganador)
+- Botón «+ Falta» en el último turno: un toque la pone o la quita
 
 ---
 

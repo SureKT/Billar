@@ -4,7 +4,9 @@ import { BolaPool } from '../Bola'
 import ClipTiro, { camaraDifiere } from './ClipTiro'
 import SelectorFaltas from './SelectorFaltas'
 import { api } from '../../api/client'
-import { FALTAS_AUTO, nombresFaltas } from '../../utils/faltas'
+import FaltaRapida from './FaltaRapida'
+import PreguntaReasignar from './PreguntaReasignar'
+import { faltasApuntadas, nombresFaltas } from '../../utils/faltas'
 
 const TEAM_COLOR = {
   1: 'var(--team1)',
@@ -101,12 +103,7 @@ function InsertarTurno({ despuesDe, partida, jugadores, equipo1Jugadores, equipo
 function EditorTurno({ turno, faltas, partida, jugadores, equipo1Jugadores, equipo2Jugadores, onGuardar, onCancelar }) {
   const [jugadorId, setJugadorId] = useState(turno.jugador_id)
   const [bolas, setBolas] = useState([...(turno.bolas_metidas ?? [])])
-  // Las automáticas no se eligen: la app las vuelve a deducir al guardar
-  const [faltasIds, setFaltasIds] = useState(() => {
-    const auto = (faltas ?? []).filter(f => FALTAS_AUTO.includes(f.nombre)).map(f => f.id)
-    const ids = turno.faltas_ids?.length ? turno.faltas_ids : [turno.falta_id].filter(Boolean)
-    return ids.filter(f => !auto.includes(f))
-  })
+  const [faltasIds, setFaltasIds] = useState(() => faltasApuntadas(turno, faltas))
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState(null)
 
@@ -212,7 +209,7 @@ export default function HistorialTurnos({
   turnos, tiros = [], jugadores, faltas,
   equipo1Jugadores, equipo2Jugadores,
   partida, onReload, modoEdicion = false, onEntrarEdicion, onSalirEdicion,
-  abiertoInicial = false, editarInicial = null, automatico = false,
+  abiertoInicial = false, editarInicial = null, automatico = false, faltaRapida = false,
 }) {
   const [mostrar, setMostrar] = useState(abiertoInicial || editarInicial !== null)
   const navigate = useNavigate()
@@ -221,6 +218,9 @@ export default function HistorialTurnos({
   const editorRef = useRef(null)
   const [insertandoDespuesDe, setInsertandoDespuesDe] = useState(null)
   const [confirmarEliminarId, setConfirmarEliminarId] = useState(null)
+  const [faltaId, setFaltaId] = useState(null)        // turno con las faltas rápidas abiertas
+  const [propuesta, setPropuesta] = useState(null)    // turnos que cambiarían de jugador
+  const corregible = modoEdicion && !propuesta        // primero se responde a la pregunta
 
   // Al entrar en modo edición, abrir el historial: editar a ciegas (colapsado) confunde
   useEffect(() => { if (modoEdicion) setMostrar(true) }, [modoEdicion])
@@ -245,20 +245,30 @@ export default function HistorialTurnos({
   const segVideo = Math.round(conVideo.reduce((s, t) => s + t.duracion, 0))
 
   async function handleGuardar(turnoId, datos) {
-    await api.editarTurno(partida.id, turnoId, datos)
+    const r = await api.editarTurno(partida.id, turnoId, datos)
+    setPropuesta(r.reasignar)
     setEditandoId(null)
+    setFaltaId(null)
     onReload?.()
   }
 
   async function handleEliminar(turnoId) {
-    await api.eliminarTurno(partida.id, turnoId)
+    const r = await api.eliminarTurno(partida.id, turnoId)
+    setPropuesta(r.reasignar)
     setEditandoId(null)
     onReload?.()
   }
 
   async function handleInsertar(datos) {
-    await api.insertarTurno(partida.id, datos)
+    const r = await api.insertarTurno(partida.id, datos)
+    setPropuesta(r.reasignar)
     setInsertandoDespuesDe(null)
+    onReload?.()
+  }
+
+  async function handleReasignar(desde) {
+    await api.reasignarTurnos(partida.id, desde.turno_id, desde.jugador_id)
+    setPropuesta(null)
     onReload?.()
   }
 
@@ -279,12 +289,21 @@ export default function HistorialTurnos({
 
       {mostrar && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {modoEdicion && (
+          {propuesta && (
+            <div style={{ position: 'sticky', top: 'var(--nav-height)', zIndex: 10 }}>
+              <PreguntaReasignar
+                propuesta={propuesta} partida={partida} jugadores={jugadores}
+                onReasignar={handleReasignar} onDejar={() => setPropuesta(null)}
+              />
+            </div>
+          )}
+          {corregible && (
             <div style={{
               position: 'sticky', top: 'var(--nav-height)', zIndex: 10,
               display: 'flex', alignItems: 'center', gap: 8,
               padding: '8px 12px', borderRadius: 8,
-              background: 'var(--accent-bg)', border: '1px solid var(--accent)',
+              background: 'linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg)',   // opaca: pasan turnos por debajo
+              border: '1px solid var(--accent)',
             }}>
               <span style={{ flex: 1, fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '.04em' }}>
                 ✎ Editando turnos
@@ -315,6 +334,8 @@ export default function HistorialTurnos({
             const editando = editandoId === t.id
             const tiro = tiroDe[t.id]
             const viendo = !!tiro && (videoId === t.id || editando)   // al corregir, el vídeo delante
+            const conFaltaRapida = faltaRapida && idx === 0 && !modoEdicion && !propuesta
+            const poniendoFalta = conFaltaRapida && faltaId === t.id
             // En la lista invertida, arr[idx+1] es el turno cronológicamente anterior (mostrado debajo)
             const turnoAnteriorCronologico = arr[idx + 1]
             const insertandoAqui = insertandoDespuesDe === turnoAnteriorCronologico?.numero
@@ -363,6 +384,19 @@ export default function HistorialTurnos({
                         ⚠ 2 seguidas
                       </span>
                     )}
+                    {conFaltaRapida && (
+                      <button
+                        onClick={() => setFaltaId(poniendoFalta ? null : t.id)}
+                        aria-expanded={poniendoFalta}
+                        title="Añadir una falta a este turno"
+                        style={{
+                          background: poniendoFalta ? 'rgba(252,165,165,.1)' : 'none',
+                          border: `1px solid ${poniendoFalta ? '#fca5a5' : 'var(--border)'}`,
+                          borderRadius: 6, color: '#fca5a5', whiteSpace: 'nowrap', cursor: 'pointer',
+                          fontSize: '12px', fontWeight: 600, padding: '4px 10px', lineHeight: 1.4,
+                        }}
+                      >+ Falta</button>
+                    )}
                     {tiro && !editando && (
                       <button
                         onClick={() => setVideoId(viendo ? null : t.id)}
@@ -376,7 +410,7 @@ export default function HistorialTurnos({
                         }}
                       >▶</button>
                     )}
-                    {modoEdicion && confirmarEliminarId === t.id && (
+                    {corregible && confirmarEliminarId === t.id && (
                       <>
                         <span style={{ fontSize: '11px', color: '#fca5a5' }}>¿Eliminar?</span>
                         <button
@@ -397,7 +431,7 @@ export default function HistorialTurnos({
                         >No</button>
                       </>
                     )}
-                    {modoEdicion && confirmarEliminarId !== t.id && (
+                    {corregible && confirmarEliminarId !== t.id && (
                       <>
                         <button
                           onClick={() => { setEditandoId(editando ? null : t.id); setInsertandoDespuesDe(null); setConfirmarEliminarId(null) }}
@@ -444,8 +478,12 @@ export default function HistorialTurnos({
                   </div>
                 )}
 
+                {poniendoFalta && (
+                  <FaltaRapida turno={t} faltas={faltas} modalidad={partida.modalidad} onGuardar={handleGuardar} />
+                )}
+
                 {viendo && <ClipTiro tiro={tiro} turno={t} />}
-                {viendo && !editando && (
+                {viendo && !editando && !propuesta && (
                   <button
                     className="btn btn-ghost btn-full"
                     onClick={() => { onEntrarEdicion?.(); setEditandoId(t.id); setVideoId(null) }}
@@ -469,7 +507,7 @@ export default function HistorialTurnos({
             return (
               <div key={t.id}>
                 {turnoCard}
-                {modoEdicion && turnoAnteriorCronologico && (
+                {corregible && turnoAnteriorCronologico && (
                   insertandoAqui ? (
                     <InsertarTurno
                       despuesDe={turnoAnteriorCronologico.numero}

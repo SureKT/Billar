@@ -1,4 +1,5 @@
 """Lógica del seguidor de tiros con observaciones sintéticas (sin imágenes)."""
+import itertools
 import sys
 from pathlib import Path
 
@@ -419,3 +420,38 @@ def test_destello_blanco_en_la_mano_no_cuenta_como_blanca():
     sim.tiro(a, d)
     sim.reposo(d)
     assert _tiros(sim) == []
+
+
+def test_taco_encima_de_la_blanca_no_es_blanca_dentro():
+    """Al apuntar, el taco pasa sobre la blanca: parpadea, deja de reconocerse y vuelve a
+    verse en su sitio con el brazo al lado. El tiro sale antes de 2 s (partida 104, tiro 3)."""
+    for tapada, visible in itertools.product((0.6, 1.6, 2.6, 5.0), (1.0, 1.4, 1.8, 2.4, 5.0)):
+        sim = Simulador()
+        a = disperso()
+        sim.reposo(a)
+        x, y = a[0]
+        brazo = [(x + 75, y, 45)]                     # cerca de la blanca, sin taparla
+        for oculta in (True, False, True, False):
+            sim.obs(a, tapados=brazo, ocultas={0} if oculta else ())
+        sim.reposo(a, tapada, tapados=brazo, ocultas={0})
+        for oculta in (False, True):
+            sim.obs(a, tapados=brazo, ocultas={0} if oculta else ())
+        sim.reposo(a, visible, tapados=brazo)
+        d = {n: p for n, p in a.items() if n != 2}
+        d[0] = (300, 700)
+        sim.tiro(a, d)
+        sim.reposo(d)
+        assert [e.metidas for e in _tiros(sim)] == [[2]], (tapada, visible)
+
+
+def test_rozar_la_blanca_no_es_un_tiro_pero_fallar_si():
+    """La blanca empujada 1 cm con la mano o el taco (27-12) frente a un tiro que no toca nada."""
+    for dx, tiros in ((11, 0), (200, 1)):
+        sim = Simulador()
+        a = disperso()
+        sim.reposo(a)
+        x, y = a[0]
+        d = {**a, 0: (x + dx, y + dx)}
+        sim.tiro(a, d, pasos=2)
+        sim.reposo(d)
+        assert len(_tiros(sim)) == tiros, dx

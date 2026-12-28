@@ -1,9 +1,9 @@
 import { FALTAS_AUTO } from '../../utils/faltas'
 
-function Chip({ sel, tono, onClick, children }) {
+export function ChipFalta({ sel, tono = FALTA, grande = false, disabled = false, onClick, children }) {
   return (
-    <button onClick={onClick} aria-pressed={sel} style={{
-      padding: '4px 10px', borderRadius: 8, fontSize: '12px', fontWeight: 600,
+    <button onClick={onClick} disabled={disabled} aria-pressed={sel} style={{
+      padding: grande ? '8px 12px' : '4px 10px', borderRadius: 8, fontSize: grande ? '13px' : '12px', fontWeight: 600,
       border: sel ? `1.5px solid ${tono.color}` : '1px solid var(--border)',
       background: sel ? tono.fondo : 'var(--surface)',
       color: sel ? tono.color : 'var(--text-dim)', cursor: 'pointer',
@@ -24,9 +24,9 @@ export default function SelectorFaltas({ faltas, seleccionadas, onChange }) {
         Faltas
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-        <Chip sel={seleccionadas.length === 0} tono={NINGUNA} onClick={() => onChange([])}>Sin falta</Chip>
+        <ChipFalta sel={seleccionadas.length === 0} tono={NINGUNA} onClick={() => onChange([])}>Sin falta</ChipFalta>
         {(faltas ?? []).filter(f => !FALTAS_AUTO.includes(f.nombre)).map(f => (
-          <Chip key={f.id} sel={seleccionadas.includes(f.id)} tono={FALTA} onClick={() => alternar(f.id)}>{f.nombre}</Chip>
+          <ChipFalta key={f.id} sel={seleccionadas.includes(f.id)} onClick={() => alternar(f.id)}>{f.nombre}</ChipFalta>
         ))}
       </div>
     </div>

@@ -1,9 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useMediaQuery } from '../hooks/useMediaQuery'
-
-const NAV_FULL    = 62  // px — icon container 20 + gap 2 + text 16 + pad 12+10 + border 1 ≈ 61
-const NAV_COMPACT = 34  // px — icon container 20 + pad 6+6 + border 1 = 33
 
 const LINKS = [
   { to: '/',          end: true,  icon: '🎱', label: 'Partidas' },
@@ -73,23 +70,22 @@ function NavSidebar() {
 // ── Móvil: nav horizontal sticky con compactación al scroll ────────────────────
 function NavMovil() {
   const [compact, setCompact] = useState(false)
+  const navRef = useRef(null)
+
+  // Los sticky de las páginas (top: var(--nav-height)) van pegados a su borde: se mide, que
+  // cambia al compactarse y a mano se quedaba 9 px corto
+  useEffect(() => {
+    const medir = new ResizeObserver(() =>
+      document.documentElement.style.setProperty('--nav-height', `${navRef.current?.offsetHeight ?? 0}px`))
+    medir.observe(navRef.current)
+    return () => medir.disconnect()
+  }, [])
 
   useEffect(() => {
-    // sync --nav-height with initial state
-    document.documentElement.style.setProperty('--nav-height', `${NAV_FULL}px`)
-
-    let isCompact = false
     const onScroll = () => {
       const y = window.scrollY
-      if (!isCompact && y > 60) {
-        isCompact = true
-        setCompact(true)
-        document.documentElement.style.setProperty('--nav-height', `${NAV_COMPACT}px`)
-      } else if (isCompact && y < 20) {
-        isCompact = false
-        setCompact(false)
-        document.documentElement.style.setProperty('--nav-height', `${NAV_FULL}px`)
-      }
+      if (y > 60) setCompact(true)
+      else if (y < 20) setCompact(false)
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
@@ -130,7 +126,7 @@ function NavMovil() {
   })
 
   return (
-    <nav style={{
+    <nav ref={navRef} style={{
       display: 'flex',
       background: 'var(--surface)',
       borderBottom: '1px solid var(--border)',

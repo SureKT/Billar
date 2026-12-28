@@ -250,7 +250,7 @@ class TestAutoScratchEditarInsertar:
             "falta_id": None, "bola_en_mano": False,
         })
         assert r.status_code == 200
-        turnos = r.json()
+        turnos = r.json()["turnos"]
         insertado = next(t for t in turnos if t["numero"] == 2)
         assert insertado["falta_id"] == _scratch_id(client)
 

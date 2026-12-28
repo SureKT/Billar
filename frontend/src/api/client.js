@@ -55,9 +55,11 @@ export const api = {
   editarTurno: (partidaId, turnoId, datos) => request('POST', `/partidas/${partidaId}/turnos/${turnoId}/editar`, datos),
   eliminarTurno: (partidaId, turnoId) => request('POST', `/partidas/${partidaId}/turnos/${turnoId}/eliminar`),
   insertarTurno: (partidaId, datos) => request('POST', `/partidas/${partidaId}/turnos/insertar`, datos),
+  reasignarTurnos: (partidaId, desdeTurnoId, jugadorId) => request('POST', `/partidas/${partidaId}/turnos/reasignar`, { desde_turno_id: desdeTurnoId, jugador_id: jugadorId }),
 
   // Tiros (vídeo de la cámara)
   getTiros: (partidaId) => request('GET', `/partidas/${partidaId}/tiros`),
+  getUltimoTiro: (partidaId) => request('GET', `/partidas/${partidaId}/tiros/ultimo`),
 
   // Cámara de la mesa
   getCamara: () => request('GET', '/camara'),

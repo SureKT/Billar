@@ -1,40 +1,52 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api } from '../api/client'
+import { escucharPartida } from '../api/eventos'
 import { QRCodeSVG } from 'qrcode.react'
 import { BolaPool } from '../components/Bola'
+import MesaTV, { MarcoTV, VideoTiro } from '../components/MesaTV'
 import { parseFecha } from '../utils/fecha'
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 
-function useTVData() {
+function useTVData(selectedId) {
   const [todasPartidas, setTodasPartidas] = useState([])
   const [jugadores, setJugadores] = useState([])
   const [torneo, setTorneo] = useState([])
   const [estados, setEstados] = useState({})
   const [turnosPorPartida, setTurnosPorPartida] = useState({})
   const [faltas, setFaltas] = useState([])
+  const [camara, setCamara] = useState(null)
+  const [ultimoTiro, setUltimoTiro] = useState({})   // por partida
 
   const cargar = useCallback(async () => {
     try {
-      const [todas, jugs, torneos, faltasCatalog] = await Promise.all([
+      const [todas, jugs, torneos, faltasCatalog, cam] = await Promise.all([
         api.getPartidas(), api.getJugadores(), api.getTorneos(), api.getFaltas(),
+        api.getCamara().catch(() => null),
       ])
-      const activas = todas.filter(p => p.estado === 'en_curso')
+      // La que se ve se sigue pidiendo al acabar: su último turno llega con la partida ya finalizada
+      const visibles = todas.filter(p => p.estado === 'en_curso' || p.id === selectedId)
       setTodasPartidas(todas)
       setJugadores(jugs)
       setFaltas(faltasCatalog)
       setTorneo(torneos)
-      const nuEst = {}, nuTur = {}
-      await Promise.all(activas.map(async p => {
-        const [est, turns] = await Promise.all([api.getEstadoPartida(p.id), api.getTurnos(p.id)])
+      setCamara(cam)
+      const nuEst = {}, nuTur = {}, nuTiro = {}
+      await Promise.all(visibles.map(async p => {
+        const [est, turns, tiro] = await Promise.all([
+          api.getEstadoPartida(p.id), api.getTurnos(p.id),
+          api.getUltimoTiro(p.id).catch(() => null),   // sin cámara la TV va igual
+        ])
         nuEst[p.id] = est
+        nuTiro[p.id] = tiro
         nuTur[p.id] = Array.isArray(turns) ? turns : []
       }))
       // merge so finalized partidas keep their last snapshot
       setEstados(prev => ({ ...prev, ...nuEst }))
       setTurnosPorPartida(prev => ({ ...prev, ...nuTur }))
+      setUltimoTiro(prev => ({ ...prev, ...nuTiro }))
     } catch (e) { console.error('TV error:', e) }
-  }, [])
+  }, [selectedId])
 
   useEffect(() => {
     cargar()
@@ -42,8 +54,13 @@ function useTVData() {
     return () => clearInterval(t)
   }, [cargar])
 
+  // Lo de la partida que se ve, al momento; el resto puede esperar a la siguiente vuelta
+  useEffect(() => {
+    if (selectedId) return escucharPartida(selectedId, { onCambio: cargar, onTiro: cargar })
+  }, [selectedId, cargar])
+
   const activas = todasPartidas.filter(p => p.estado === 'en_curso')
-  return { partidas: activas, todasPartidas, jugadores, torneo, estados, turnosPorPartida, faltas }
+  return { partidas: activas, todasPartidas, jugadores, torneo, estados, turnosPorPartida, faltas, camara, ultimoTiro }
 }
 
 function useTimer(fecha) {
@@ -242,7 +259,7 @@ function EquipoPanel({ nombre, jugadoresIds, jugadoresAll, grupo, pendientes, es
 
 // ── Center stats ──────────────────────────────────────────────────────────────
 
-function CentroStats({ partida, turnos, estado, jugadores }) {
+function CentroStats({ partida, turnos, estado, mesa }) {
   const eq1ids = partida.equipo1_jugadores
   const eq2ids = partida.equipo2_jugadores
 
@@ -266,13 +283,13 @@ function CentroStats({ partida, turnos, estado, jugadores }) {
 
   return (
     <div style={{
-      width: 160, flexShrink: 0,
+      width: mesa ? 'clamp(230px, calc(24vw / var(--zoom, 1)), 460px)' : 160, flexShrink: 0,
       display: 'flex', flexDirection: 'column',
       alignItems: 'center', justifyContent: 'center',
-      gap: 22, padding: '0 4px',
+      gap: mesa ? 12 : 22, padding: '0 4px',
     }}>
       {/* Stats */}
-      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ width: '100%', maxWidth: 160, display: 'flex', flexDirection: 'column', gap: mesa ? 2 : 6 }}>
         {rows.map(({ label, v1, v2, higherBetter }) => {
           const c1 = higherBetter
             ? (v1 > v2 ? '#3b82f6' : v1 === v2 ? '#475569' : '#334155')
@@ -292,6 +309,7 @@ function CentroStats({ partida, turnos, estado, jugadores }) {
         })}
       </div>
 
+      {mesa}
 
       {/* Bola 9 */}
       {partida.modalidad === 'bola9' && (
@@ -383,7 +401,7 @@ function IdleScreen({ url }) {
 
 // ── Victory ───────────────────────────────────────────────────────────────────
 
-function VictoryScreen({ partida, turnos, jugadores, countdown }) {
+function VictoryScreen({ partida, turnos, jugadores, countdown, tiro }) {
   const ganEq = partida.ganador_equipo
   const perEq = ganEq === 1 ? 2 : 1
   const ganNombre = ganEq === 1 ? (partida.equipo1_nombre || 'Equipo 1') : (partida.equipo2_nombre || 'Equipo 2')
@@ -416,8 +434,8 @@ function VictoryScreen({ partida, turnos, jugadores, countdown }) {
     { label: 'Faltas', gv: gs.faltas, pv: ps.faltas,  higherBetter: false },
   ]
 
-  return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 22 }}>
+  const resumen = (
+    <div style={{ flex: tiro ? undefined : 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 22 }}>
       <div style={{ fontSize: 72, lineHeight: 1 }}>🏆</div>
 
       {/* Winner */}
@@ -504,13 +522,23 @@ function VictoryScreen({ partida, turnos, jugadores, countdown }) {
       )}
     </div>
   )
+
+  if (!tiro) return resumen
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', justifyContent: 'center', gap: 64 }}>
+      {resumen}
+      <div style={{ width: 'clamp(230px, calc(26vw / var(--zoom, 1)), 520px)', display: 'flex' }}>
+        <MarcoTV titulo="EL ÚLTIMO TIRO"><VideoTiro tiro={tiro} enBucle /></MarcoTV>
+      </div>
+    </div>
+  )
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 export default function TV() {
-  const { partidas, todasPartidas, jugadores, torneo, estados, turnosPorPartida, faltas } = useTVData()
   const [selectedId, setSelectedId] = useState(null)
+  const { partidas, todasPartidas, jugadores, torneo, estados, turnosPorPartida, faltas, camara, ultimoTiro } = useTVData(selectedId)
   const [countdown, setCountdown] = useState(null)
   const url = window.location.origin
 
@@ -544,6 +572,16 @@ export default function TV() {
   }, [esVictoria, hayActivas, selectedId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const eq1turno = partida ? partida.equipo1_jugadores.includes(partida.siguiente_jugador_id) : null
+  // Cámara: solo si lo último que vio sigue valiendo (la está siguiendo, o fue el último turno)
+  const tiro = partida ? ultimoTiro[partida.id] : null
+  const turnosPartida = partida ? turnosPorPartida[partida.id] ?? [] : []
+  const ultimoTurno = turnosPartida.at(-1)
+  const esDelUltimo = !!tiro && !!ultimoTurno && tiro.turno_id === ultimoTurno.id
+  const hayMesa = !!tiro && Object.keys(tiro.bolas).length > 0
+    && (esDelUltimo || (!!camara?.emitiendo && camara.partida_id === partida.id))
+  const turnoTiro = turnosPartida.find(t => t.id === tiro?.turno_id)
+  const autorTiro = jugadores.find(j => j.id === turnoTiro?.jugador_id)?.nombre
+
   const torneoActual = partida?.torneo_id ? torneo.find(t => t.id === partida.torneo_id) ?? null : null
 
   return (
@@ -562,7 +600,7 @@ export default function TV() {
           <>
             <span style={{ color: '#1e293b', fontSize: 14 }}>·</span>
             <span style={{ fontSize: 13, color: '#475569', fontWeight: 700 }}>
-              Partida #{partida.numero_partida || partida.id}
+              Partida #{partida.numero ?? partida.id}
             </span>
             <span style={{
               fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 6,
@@ -579,7 +617,7 @@ export default function TV() {
                 border: `1px solid ${p.id === selectedId ? '#06b6d4' : 'rgba(255,255,255,.1)'}`,
                 color: p.id === selectedId ? '#06b6d4' : '#475569',
               }}>
-                {p.torneo_nombre ? '🏆 ' : ''}#{p.numero_partida || p.id}
+                {p.torneo_nombre ? '🏆 ' : ''}#{p.numero ?? p.id}
               </button>
             ))}
             <span style={{ marginLeft: 'auto' }}>
@@ -605,6 +643,7 @@ export default function TV() {
           turnos={turnosPorPartida[partida.id] ?? []}
           jugadores={jugadores}
           countdown={countdown}
+          tiro={esDelUltimo && tiro.clip ? tiro : null}
         />
       ) : (
         <div style={{ flex: 1, display: 'flex', gap: 12, minHeight: 0 }}>
@@ -626,7 +665,12 @@ export default function TV() {
             partida={partida}
             turnos={turnosPorPartida[partida.id] ?? []}
             estado={estados[partida.id]}
-            jugadores={jugadores}
+            mesa={hayMesa && (
+              <MesaTV
+                key={partida.id} tiro={tiro} metidas={estados[partida.id]?.bolas_metidas ?? []}
+                titulo={turnoTiro && `#${turnoTiro.numero}${autorTiro ? ` ${autorTiro}` : ''}`}
+              />
+            )}
           />
 
           <EquipoPanel

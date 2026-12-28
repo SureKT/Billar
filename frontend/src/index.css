@@ -164,6 +164,10 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 @keyframes slideUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes pulse   { 0%,100% { opacity:1; } 50% { opacity:.55; } }
 
+/* Bolas del dibujo de la mesa: ocupan lo que mida su hueco */
+.mesa-bola { pointer-events: none; }
+.mesa-bola button, .mesa-bola svg { display: block; width: 100%; height: 100%; }
+
 /* Hover en cards/filas clicables — solo dispositivos con puntero real */
 @media (hover: hover) {
   .hoverable { transition: filter .15s ease; }

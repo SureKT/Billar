@@ -347,7 +347,8 @@ def estado_partida(partida_id: int, session: Session = Depends(get_session)):
 
 @router.get("/{partida_id}/eventos")
 async def eventos_partida(partida_id: int, request: Request):
-    """SSE: envía 'update' cada vez que cambia el estado de la partida."""
+    """SSE: 'update' cada vez que cambia la partida. De la cámara, además, en JSON:
+    {"turno": ...} cuando apunta uno y {"tiro": id} cuando guarda un tiro."""
     queue: asyncio.Queue = asyncio.Queue(maxsize=20)
     events._subscribers[partida_id].add(queue)
 

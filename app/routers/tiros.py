@@ -103,6 +103,20 @@ def listar_tiros(partida_id: int, session: Session = Depends(get_session)):
     return [_respuesta(t, turno_de.get(t.id)) for t in tiros]
 
 
+class UltimoTiro(TiroResponse):
+    bolas: dict[int, tuple[float, float]]   # cómo quedó la mesa, en fracción del tapete
+
+
+@router.get("/partidas/{partida_id}/tiros/ultimo", response_model=Optional[UltimoTiro])
+def ultimo_tiro(partida_id: int, session: Session = Depends(get_session)):
+    """Para el modo TV: vídeo del último tiro y dónde quedaron las bolas."""
+    tiros = listar_tiros(partida_id, session)
+    if not tiros:
+        return None
+    tiro = session.get(Tiro, tiros[-1].id)
+    return UltimoTiro(**tiros[-1].model_dump(), bolas=json.loads(tiro.despues_json or "{}"))
+
+
 @router.post("/partidas/{partida_id}/tiros", response_model=TiroResponse, status_code=201)
 def guardar_tiro(partida_id: int, datos: TiroCreate, session: Session = Depends(get_session)):
     if not session.get(Partida, partida_id):
@@ -128,6 +142,8 @@ def guardar_tiro(partida_id: int, datos: TiroCreate, session: Session = Depends(
     session.add(tiro)
     session.commit()
     session.refresh(tiro)
+    # Para el modo TV, que mueve las bolas sin esperar al vídeo; la partida no ha cambiado
+    events.enviar(partida_id, json.dumps({"tiro": tiro.id}))
     return _respuesta(tiro, tiro.turno_id)
 
 

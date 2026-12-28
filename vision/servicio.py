@@ -305,6 +305,8 @@ def seguir(enlace: Enlace) -> None:
 
 def _anotar(p: dict, v: Visto, enlace: Enlace) -> dict:
     ev, contacto = v.ev, v.contacto
+    if p.get("bola_en_mano") and ev.recolocada:
+        return {"accion": "ninguna", "motivo": "bola en mano: están colocando la blanca"}
     jugador = p["siguiente_jugador_id"]
     apunta = enlace.mando.apunta(ev)
     if not apunta:
@@ -321,6 +323,7 @@ def _anotar(p: dict, v: Visto, enlace: Enlace) -> dict:
         "falta_id": falta,
         "falta_ids": [falta] if falta else [],
         "bola_en_mano": bool(p.get("bola_en_mano")),
+        "camara": True,     # la app avisa en los móviles
     }
     if not apunta:
         guardar_tiro(p["id"], v)

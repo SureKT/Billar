@@ -41,6 +41,8 @@ ESTABLE_S = 1.0           # el mapa no debe haber ganado ni perdido bolas en est
 ESPERA_MAX_S = 8.0        # reposo máximo esperando a ver bolas tapadas antes de cerrar igualmente
 MOVIDA_PX = 10.0          # desplazamiento entre estados para decir que una bola se ha movido
 VISTAS_RASGOS = 7         # observaciones por bola que se combinan para numerarla
+RETOQUE_PX = 25.0         # la blanca sola movida menos que esto (3 cm): la han rozado o recolocado, no es un tiro
+RECOLOCAR_PX = 120.0      # ídem con bola en mano (15 cm). Un tiro que no toca nada la mueve 450 px o más
 TRIANGULO_MIN = 12        # bolas pegadas para considerar que hay triángulo montado
 METIDAS_MAX_SAQUE = 5     # más metidas en un "saque" = ruido al montar el triángulo
 SAQUE_MIN_MOVIDAS = 3     # bolas que debe mover un saque (abrir el triángulo)
@@ -153,6 +155,20 @@ class Evento:
     saque: bool = False
     forzado: bool = False        # cerrado sin haber vuelto a ver todas las bolas tapadas
     corregidas: list[int] = field(default_factory=list)   # "metidas" que al confirmar seguían en la mesa
+
+    @property
+    def recorrido_blanca(self) -> float | None:
+        """Si lo único que ha cambiado es la blanca, cuánto se ha movido (inf: ya no está)."""
+        if self.saque or not (self.antes and self.despues) or {*self.metidas, *self.movidas, *self.aparecidas} - {0}:
+            return None
+        a, d = self.antes.bolas.get(0), self.despues.bolas.get(0)
+        return float(np.hypot(*np.subtract(a, d))) if a and d else float("inf")
+
+    @property
+    def recolocada(self) -> bool:
+        """Con bola en mano: han vuelto a coger la blanca o la han empujado un poco."""
+        r = self.recorrido_blanca
+        return r is not None and (r == float("inf") or r <= RECOLOCAR_PX)
 
     def resumen(self) -> str:
         m = ",".join(map(str, self.metidas)) or "-"
@@ -325,7 +341,9 @@ class SeguidorPartida:
             self._mov_inicio = obs.t
             self._actualizar_mapa(obs)
             return eventos
-        indicios = _indicios(self.prev, obs)
+        # Una bola que reaparece donde estaba no se ha movido: la escondía un taco al apuntar
+        ahora = {id(b) for b in obs.bolas}
+        indicios = [b for b in _indicios(self.prev, obs) if id(b) not in ahora or not self._conocida(b)]
         ind = len(indicios)
         blanca = any(_es_blanca(b) for b in indicios)
         self.movimiento = ind
@@ -420,7 +438,8 @@ class SeguidorPartida:
             # (fuera ~0): eso no es el borde de un brazo aunque haya una mano a un palmo.
             aislada = (b.extra.get("grupo", 1) == 1 and b.extra.get("fuera", 1.0) <= AISLADA_FUERA
                        and b.extra.get("lleno", 0.0) >= 0.9)
-            limpia = int(aislada or not obs.tapado_cerca(b.x, b.y, RADIO * 2))
+            # Donde ya se sabía que había una bola: es ella, que un taco al apuntar escondía
+            limpia = int(aislada or not obs.tapado_cerca(b.x, b.y, RADIO * 2) or self._conocida(b))
             previa = min(self._candidatas, key=lambda m: (m.x - b.x) ** 2 + (m.y - b.y) ** 2, default=None)
             if previa is not None and np.hypot(previa.x - b.x, previa.y - b.y) <= EMPAREJAR_PX:
                 self._candidatas.remove(previa)
@@ -436,6 +455,11 @@ class SeguidorPartida:
                 candidatas.append(_BolaMapa(x=b.x, y=b.y, t_alta=obs.t, t_vista=obs.t, vistas=[b],
                                             limpias=limpia))
         self._candidatas = candidatas
+
+    def _conocida(self, b: Bola) -> bool:
+        """¿Había una bola justo ahí en el último estado?"""
+        return self.estado is not None and any(
+            np.hypot(b.x - x, b.y - y) <= EMPAREJAR_PX for x, y in self.estado.bolas.values())
 
     def _cambio_mapa(self, t: float) -> None:
         """El mapa ganó o perdió una bola. Sin movimiento de bolas sueltas también hay que
@@ -546,8 +570,11 @@ class SeguidorPartida:
             # pendiente (tapada al cerrarlo, sin moverse).
             vuelven = [n for n in vuelven if n in ev.antes.bolas
                        and np.hypot(*np.subtract(conf.bolas[n], ev.antes.bolas[n])) <= RADIO * 2]
-        if (0 in ev.metidas and 0 in conf.numeros and misma_quietud and self._obs_estado is not None
-                and self._obs_estado.tapado_cerca(*conf.bolas[0], RADIO)):
+        if 0 in ev.metidas and 0 in conf.numeros and (
+                (misma_quietud and self._obs_estado is not None
+                 and self._obs_estado.tapado_cerca(*conf.bolas[0], RADIO))
+                # Sigue exactamente donde estaba: nadie la recoloca con esa puntería
+                or (0 in ev.antes.bolas and np.hypot(*np.subtract(conf.bolas[0], ev.antes.bolas[0])) <= MOVIDA_PX)):
             vuelven.append(0)
         if vuelven:
             ev.metidas = [n for n in ev.metidas if n not in vuelven]
@@ -555,6 +582,8 @@ class SeguidorPartida:
             self.en_juego |= set(vuelven)
             if 8 in vuelven and self.fase == "fin":
                 self.fase = "juego"
+            if vuelven == [0] and not ev.metidas and not ev.movidas and not ev.saque:
+                return []   # la blanca no se había movido: no hubo tiro
         return [ev]
 
     def _comparar(self, anterior: EstadoMesa | None, nuevo: EstadoMesa, t_ini: float,
@@ -615,6 +644,8 @@ class SeguidorPartida:
             if (not blanca and not metidas) or not rodaron or sin_blanca:
                 # Sin bolas rodando (solo cambios bajo manos) o sin blanca: alguien ha tocado
                 # o recogido bolas a mano, no es un tiro. Las que desaparecen así no cuentan.
+                return [ev("ajuste")]
+            if movidas == [0] and not desaparecidas and (ev("tiro").recorrido_blanca or 0) <= RETOQUE_PX:
                 return [ev("ajuste")]
             if len(metidas) > METIDAS_MAX_TIRO:
                 # Imposible en un tiro: se han perdido de vista. No se dan por metidas;

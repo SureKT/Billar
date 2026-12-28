@@ -90,6 +90,17 @@ copia de la app, con la cámara apuntando, 103-105 salen idénticas (jugadores, 
 Los turnos se registran 4-9 s después de pararse las bolas. Consumo con el stream activo:
 ~1,8 núcleos y ~1,2 GB (45 s de vídeo en memoria para mirar el contacto).
 
+**Una sola pasada por una grabación engaña**: el resultado depende de qué 5 fotogramas por segundo
+caigan. Con muestreos distintos, dos tiros de esas partidas salían mal 1 de cada 5 veces (un turno
+de más), casi siempre con bola en mano. Corregido el 28-12; ahora 24 muestreos × 4 partidas = 96 de 96
+iguales a la app. Para tocar `tiros.py`, comparar siempre con muchos muestreos, no con uno.
+
+Qué no cuenta como tiro cuando solo cambia la blanca:
+- Se mueve menos de 3 cm (`RETOQUE_PX`): la han rozado con el taco o recolocado.
+- Con bola en mano en la app, desaparece o se mueve menos de 15 cm (`Evento.recolocada`): la están
+  colocando. Un tiro que no toca nada la mueve 50 cm o más, y ese sí se apunta.
+- Reaparece justo donde estaba: el taco la escondía al apuntar.
+
 Limitaciones conocidas:
 - La partida se puede crear en la app antes del saque o hasta 2 min después (15 min si solo
   se ha sacado); los tiros vistos mientras tanto se recuperan. Más tarde, o si la cámara no
@@ -121,6 +132,28 @@ Limitaciones conocidas:
 - Si la app se está reiniciando, el turno se reintenta 30 s. Solo si rechaza la conexión: tras un
   corte a medias podría estar ya apuntado.
 
+## Corregir y enterarse sin mirar el móvil
+
+- **Aviso de cada turno**: al apuntar la cámara, `POST /turnos` lleva `camara: true` y la app manda
+  el turno entero por SSE a los móviles con la partida abierta: mensaje breve, vibración (doble si
+  hay falta) y logros. Con un turno apuntado a mano no se avisa: quien lo apunta ya lo sabe.
+- El SSE reconecta solo. Antes se cerraba al primer error y el móvil pasaba a enterarse cada 15 s.
+- **«+ Falta»** en el último turno, para lo que la cámara no ve. Un toque la pone o la quita.
+  Sigue 10 min después de acabar: una falta al meter la 8 cambia quién gana.
+- **Reasignar**: si la cámara se salta una bola, desde ahí los turnos quedan a nombre de otro. Al
+  corregirlo la app calcula a quién le tocaba en los siguientes y pregunta antes de cambiarlos.
+  Solo mira los descuadres que provoca esa corrección, no los que ya había.
+
+## Modo TV
+
+- Dibujo de la mesa con las bolas donde quedaron en el último tiro (`GET /partidas/{id}/tiros/ultimo`)
+  y, al llegar el vídeo, su repetición una vez en el mismo sitio. Los dos tienen el mismo encuadre
+  (9:16, el de `vision/clips.py`), así que no hay salto entre uno y otro.
+- La app manda: una bola apuntada como metida no se dibuja aunque la cámara la viera.
+- Si la cámara deja de seguir la partida, la TV vuelve a la vista de siempre.
+- Al acabar, el vídeo del último tiro acompaña al ganador.
+- Se descartó marcar en el vídeo el instante en que cae cada bola: un clip dura unos 8 s.
+
 ## Vídeo de cada tiro en la app
 
 - **Un clip por tiro, dos formas de verlo**: en el desplegable de cada turno (▶, junto a
@@ -133,11 +166,11 @@ Limitaciones conocidas:
   listar por orden y bolas (`app/logic_tiros.py`); una falta sin tiro se queda sin vídeo.
 - Tamaño medido (partidas 103-106): 79 tiros, 36 MB, 0,86 MB el mayor. Se guardan en
   `CLIPS_DIR` y se borran con su partida.
-- `antes_json` / `despues_json`: posición de cada bola en fracción del tapete, para la mesa en
-  directo y las estadísticas de puntería.
+- `antes_json` / `despues_json`: posición de cada bola en fracción del tapete, para la mesa del
+  modo TV y las estadísticas de puntería.
 
 Ideas futuras (no ahora):
-- Mesa en directo en la página TV y estadísticas de puntería, con las posiciones guardadas.
+- Estadísticas de puntería, con las posiciones guardadas.
 - GPU del PC (4060 Ti) solo si hiciera falta entrenar un modelo para leer números.
 
 ## Plan de la primera prueba (uno o dos fines de semana)

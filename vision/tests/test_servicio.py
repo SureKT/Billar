@@ -73,6 +73,28 @@ def test_partida_creada_antes_del_saque(app):
     assert app.turnos == [[], [3]]
 
 
+@pytest.mark.parametrize("en_mano, metidas, d, movidas, apuntado", [
+    (True, [0], None, [], False),             # la vuelven a coger
+    (True, [], (340, 300), [0], False),       # la empujan 5 cm
+    (True, [], (300, 900), [0], True),        # tira y no toca nada
+    (True, [0], None, [4], True),             # tira y se le va dentro
+    (False, [0], None, [], True),             # blanca dentro sin tocar nada (26-12)
+])
+def test_recolocar_la_blanca_con_bola_en_mano_no_es_un_turno(app, subidos, en_mano, metidas, d, movidas, apuntado):
+    e = servicio.Enlace()
+    app.crear(hace_s=60)
+    servicio.registrar(servicio.Visto(tiro([], 5, saque=True)), e)
+    app.partida["bola_en_mano"] = en_mano
+    ev = tiro(metidas)
+    ev.movidas = movidas
+    ev.antes = EstadoMesa(t=0, bolas={0: (300, 300)})
+    ev.despues = EstadoMesa(t=5, bolas={0: d} if d else {})
+    hecho = servicio.registrar(servicio.Visto(ev), e)
+    _espera_video()
+    assert (hecho["accion"] == "registrado") == apuntado
+    assert len(app.turnos) == len(app.tiros) == (2 if apuntado else 1)
+
+
 def test_partida_creada_despues_del_saque_recupera_los_tiros(app):
     e = servicio.Enlace()
     servicio.registrar(servicio.Visto(tiro([], 40, saque=True)), e)

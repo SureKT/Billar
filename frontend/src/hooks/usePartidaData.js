@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { api } from '../api/client'
+import { escucharPartida } from '../api/eventos'
 
-export function usePartidaData(id) {
+export function usePartidaData(id, { onTurnoCamara } = {}) {
   const [partida, setPartida]       = useState(null)
   const [estado, setEstado]         = useState(null)
   const [turnos, setTurnos]         = useState([])
@@ -50,13 +51,15 @@ export function usePartidaData(id) {
     return () => window.removeEventListener('focus', onFocus)
   }, [reload])
 
-  // SSE: recibe 'update' en tiempo real cuando cambia el estado de la partida
+  // En directo: cualquier cambio de la partida, lo haga quien lo haga
+  const avisar = useRef(onTurnoCamara)
+  useEffect(() => { avisar.current = onTurnoCamara })
   useEffect(() => {
     if (!id) return
-    const es = new EventSource(`/api/partidas/${id}/eventos`)
-    es.onmessage = () => { reload().catch(() => {}) }
-    es.onerror = () => { es.close() }
-    return () => es.close()
+    return escucharPartida(id, {
+      onCambio: () => reload().catch(() => {}),
+      onTurno: t => avisar.current?.(t),
+    })
   }, [id, reload])
 
   // Polling cada 15 s como fallback (multidispositivo, por si el SSE falla)

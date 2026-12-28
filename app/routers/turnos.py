@@ -1,4 +1,8 @@
+import json
+from dataclasses import dataclass, field
+
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import update
 from sqlmodel import Session, select
 from pydantic import BaseModel
 from typing import Optional
@@ -73,41 +77,72 @@ def _quitar_deducidas(session: Session, turno: Turno, deducidas: dict[str, int])
     # fue la tercera, se queda como está.
 
 
-def _reset_y_replay(session: Session, partida: Partida) -> dict:
+def _renumerar(session: Session, partida_id: int, desde: int, paso: int) -> None:
+    """Desplaza los turnos con numero >= desde. En dos pasadas, por negativos: SQLite comprueba
+    que el número no se repita fila a fila y a medio desplazar habría dos iguales."""
+    session.flush()
+    de_la_partida = Turno.partida_id == partida_id
+    session.exec(update(Turno).where(de_la_partida, Turno.numero >= desde).values(numero=-(Turno.numero + paso)))
+    session.exec(update(Turno).where(de_la_partida, Turno.numero < 0).values(numero=-Turno.numero))
+    session.expire_all()
+
+
+@dataclass
+class Repaso:
+    """Resultado de volver a evaluar la partida."""
+    ultimo: dict = field(default_factory=dict)              # evaluación del último turno
+    no_tocaba: dict[int, int] = field(default_factory=dict)  # turno → jugador al que le tocaba
+
+
+def _reset_y_replay(
+    session: Session, partida: Partida,
+    saca: Optional[int] = None, reasignar: Optional[tuple[int, int]] = None,
+) -> Repaso:
     """Resetea la partida al estado inicial y re-evalúa todos sus turnos en orden.
 
     - Preserva la `fecha_fin` original (no la pisa con `now()` al re-finalizar).
     - Detiene el replay en el primer turno que finalice la partida, para que los
       turnos posteriores no sobrescriban ganador/siguiente jugador.
-    Devuelve el resultado del último turno evaluado.
+    - `saca`: quién abre la partida. Por defecto, el jugador del primer turno.
+    - `reasignar` = (número, jugador): ese turno pasa a ser suyo, y los siguientes, de
+      quien toque. Sin él los jugadores no se tocan, solo se dice cuáles no cuadran.
     """
     fecha_fin_original = partida.fecha_fin
 
-    primer_jugador = session.exec(
-        select(PartidaJugador)
-        .where(PartidaJugador.partida_id == partida.id)
-        .order_by(PartidaJugador.orden)
-    ).first()
+    todos_turnos = session.exec(
+        select(Turno).where(Turno.partida_id == partida.id).order_by(Turno.numero)
+    ).all()
+    if saca is None and todos_turnos:
+        saca = todos_turnos[0].jugador_id
+    if saca is None:
+        saca = session.exec(
+            select(PartidaJugador.jugador_id)
+            .where(PartidaJugador.partida_id == partida.id)
+            .order_by(PartidaJugador.orden)
+        ).first()
 
     partida.estado = "en_curso"
     partida.ganador_equipo = None
     partida.fecha_fin = None
     partida.equipo1_grupo = None
     partida.equipo2_grupo = None
-    partida.siguiente_jugador_id = primer_jugador.jugador_id if primer_jugador else None
+    partida.siguiente_jugador_id = saca
     partida.bola_en_mano = False
-
-    todos_turnos = session.exec(
-        select(Turno).where(Turno.partida_id == partida.id).order_by(Turno.numero)
-    ).all()
 
     deducidas = {f.nombre: f.id for f in session.exec(
         select(Falta).where(Falta.nombre.in_(FALTAS_DEDUCIDAS))).all()}
 
-    ultimo_resultado: dict = {}
+    repaso = Repaso()
     for t in todos_turnos:
+        if reasignar and t.numero == reasignar[0]:
+            t.jugador_id = reasignar[1]
+        elif reasignar and t.numero > reasignar[0]:
+            t.jugador_id = partida.siguiente_jugador_id
+        elif t.jugador_id != partida.siguiente_jugador_id:
+            repaso.no_tocaba[t.id] = partida.siguiente_jugador_id
+        t.bola_en_mano = partida.bola_en_mano   # la da la falta del turno anterior
         _quitar_deducidas(session, t, deducidas)
-        ultimo_resultado = evaluar_turno(session, partida, t)
+        repaso.ultimo = evaluar_turno(session, partida, t)
         if partida.estado == "finalizada":
             break
 
@@ -115,7 +150,52 @@ def _reset_y_replay(session: Session, partida: Partida) -> dict:
     if partida.estado == "finalizada" and fecha_fin_original is not None:
         partida.fecha_fin = fecha_fin_original
 
-    return ultimo_resultado
+    return repaso
+
+
+def _antes_de_corregir(session: Session, partida: Partida) -> Repaso:
+    """Qué turnos no cuadraban ya, para no achacárselos a la corrección que viene."""
+    fecha_fin = partida.fecha_fin
+    repaso = _reset_y_replay(session, partida)
+    partida.fecha_fin = fecha_fin   # el replay de después la necesita aunque este no acabe
+    return repaso
+
+
+class CambioJugador(BaseModel):
+    turno_id: int
+    numero: int
+    jugador_id: int   # a quién pasaría el turno
+
+
+class Reasignacion(BaseModel):
+    """Turnos posteriores a una corrección que ya no son de quien los tiene apuntados."""
+    cambios: list[CambioJugador]
+    ganador_equipo: Optional[int]   # si se aceptan; null = la partida queda en curso
+
+
+def _proponer_reasignacion(
+    session: Session, partida: Partida, antes: Repaso, ahora: Repaso, corregido: Optional[int] = None,
+) -> Optional[Reasignacion]:
+    """Lo que cambiaría al reasignar los jugadores, sin aplicarlo. Llamar tras el commit.
+
+    Solo mira los descuadres que ha provocado la corrección: los que ya estaban son
+    decisión de la persona, igual que el jugador del turno corregido.
+    """
+    nuevos = [tid for tid in ahora.no_tocaba if tid not in antes.no_tocaba and tid != corregido]
+    if not nuevos:
+        return None
+    jugador_id = ahora.no_tocaba[nuevos[0]]
+    turnos = session.exec(select(Turno).where(Turno.partida_id == partida.id).order_by(Turno.numero)).all()
+    tenia = {t.id: t.jugador_id for t in turnos}
+    desde = next(t.numero for t in turnos if t.id == nuevos[0])
+    _reset_y_replay(session, partida, reasignar=(desde, jugador_id))
+    propuesta = Reasignacion(
+        cambios=[CambioJugador(turno_id=t.id, numero=t.numero, jugador_id=t.jugador_id)
+                 for t in turnos if t.jugador_id != tenia[t.id]],
+        ganador_equipo=partida.ganador_equipo,
+    )
+    session.rollback()   # era una simulación
+    return propuesta
 
 
 class TurnoCreate(BaseModel):
@@ -124,6 +204,7 @@ class TurnoCreate(BaseModel):
     falta_id: Optional[int] = None
     falta_ids: list[int] = []      # todas las faltas del turno (para stats)
     bola_en_mano: bool = False
+    camara: bool = False           # lo apunta la cámara: avisar a los móviles
 
 
 def _todas(datos) -> list[int]:
@@ -149,6 +230,18 @@ class TurnoResponse(BaseModel):
     siguiente_jugador_id: Optional[int] = None
     bola_en_mano_siguiente: bool = False
     logros_nuevos: list[LogroNuevo] = []
+    reasignar: Optional[Reasignacion] = None   # al editar: turnos que ahora serían de otro
+
+
+class Correccion(BaseModel):
+    """La partida después de insertar, eliminar o reasignar turnos."""
+    turnos: list[TurnoResponse]
+    reasignar: Optional[Reasignacion] = None
+
+
+def _correccion(session: Session, partida_id: int, reasignar: Optional[Reasignacion] = None) -> Correccion:
+    turnos = session.exec(select(Turno).where(Turno.partida_id == partida_id).order_by(Turno.numero)).all()
+    return Correccion(turnos=[_respuesta(t) for t in turnos], reasignar=reasignar)
 
 
 def _respuesta(t: Turno, **resultado) -> TurnoResponse:
@@ -241,7 +334,7 @@ def registrar_turno(
 
     logros_nuevos = calcular_logros_nuevos(antes_map, nombres_map, session)
 
-    return _respuesta(
+    respuesta = _respuesta(
         turno,
         grupos_asignados=resultado["grupos_asignados"],
         partida_finalizada=resultado["partida_finalizada"],
@@ -250,6 +343,9 @@ def registrar_turno(
         bola_en_mano_siguiente=resultado["bola_en_mano_siguiente"],
         logros_nuevos=logros_nuevos,
     )
+    if datos.camara:   # nadie ha tocado el móvil: que se enteren todos, logros incluidos
+        events.enviar(partida_id, json.dumps({"turno": respuesta.model_dump()}))
+    return respuesta
 
 
 class TurnoInsertar(BaseModel):
@@ -261,7 +357,7 @@ class TurnoInsertar(BaseModel):
     bola_en_mano: bool = False
 
 
-@router.post("/{partida_id}/turnos/insertar", response_model=list[TurnoResponse])
+@router.post("/{partida_id}/turnos/insertar", response_model=Correccion)
 def insertar_turno(
     partida_id: int,
     datos: TurnoInsertar,
@@ -277,16 +373,9 @@ def insertar_turno(
         if not session.get(Bola, b):
             raise HTTPException(status_code=400, detail=f"Bola {b} no existe")
 
-    # Renumerar todos los turnos con numero > despues_de_numero
-    turnos_posteriores = session.exec(
-        select(Turno)
-        .where(Turno.partida_id == partida_id, Turno.numero > datos.despues_de_numero)
-        .order_by(Turno.numero.desc())   # desc para evitar colisiones de unique constraint
-    ).all()
-    for t in turnos_posteriores:
-        t.numero += 1
-        session.add(t)
-    session.flush()
+    antes = _antes_de_corregir(session, partida)
+
+    _renumerar(session, partida_id, datos.despues_de_numero + 1, +1)
 
     nuevo = Turno(
         partida_id=partida_id,
@@ -301,17 +390,12 @@ def insertar_turno(
     session.flush()
 
     # Resetear partida y hacer replay completo
-    _reset_y_replay(session, partida)
+    ahora = _reset_y_replay(session, partida)
 
     session.add(partida)
     session.commit()
     events.broadcast(partida_id)
-
-    # Devolver todos los turnos actualizados
-    turnos_final = session.exec(
-        select(Turno).where(Turno.partida_id == partida_id).order_by(Turno.numero)
-    ).all()
-    return [_respuesta(t) for t in turnos_final]
+    return _correccion(session, partida_id, _proponer_reasignacion(session, partida, antes, ahora, nuevo.id))
 
 
 class TurnoEdit(BaseModel):
@@ -342,6 +426,8 @@ def editar_turno(
         if not session.get(Bola, b):
             raise HTTPException(status_code=400, detail=f"Bola {b} no existe")
 
+    antes = _antes_de_corregir(session, partida)
+
     # Aplicar los cambios al turno
     if datos.jugador_id is not None:
         turno.jugador_id = datos.jugador_id
@@ -349,26 +435,49 @@ def editar_turno(
     _poner_faltas(session, partida, turno, _todas(datos))
 
     # Resetear partida al estado inicial y hacer replay completo
-    ultimo_resultado = _reset_y_replay(session, partida)
+    ahora = _reset_y_replay(session, partida)
 
     session.add(partida)
     session.commit()
-    session.refresh(turno)
     events.broadcast(partida_id)
 
-    partida2 = session.get(Partida, partida_id)
-    turno_resultado = {
-        "grupos_asignados":       ultimo_resultado.get("grupos_asignados", False),
-        "partida_finalizada":     partida2.estado == "finalizada",
-        "ganador_equipo":         partida2.ganador_equipo,
-        "siguiente_jugador_id":   partida2.siguiente_jugador_id,
-        "bola_en_mano_siguiente": partida2.bola_en_mano,
-    }
+    respuesta = _respuesta(
+        turno,
+        grupos_asignados=ahora.ultimo.get("grupos_asignados", False),
+        partida_finalizada=partida.estado == "finalizada",
+        ganador_equipo=partida.ganador_equipo,
+        siguiente_jugador_id=partida.siguiente_jugador_id,
+        bola_en_mano_siguiente=partida.bola_en_mano,
+    )
+    respuesta.reasignar = _proponer_reasignacion(session, partida, antes, ahora, turno.id)
+    return respuesta
 
-    return _respuesta(turno, **turno_resultado)
+
+class Reasignar(BaseModel):
+    desde_turno_id: int
+    jugador_id: int   # de quién es ese turno; los siguientes, de quien toque
 
 
-@router.post("/{partida_id}/turnos/{turno_id}/eliminar", status_code=204)
+@router.post("/{partida_id}/turnos/reasignar", response_model=Correccion)
+def reasignar_turnos(partida_id: int, datos: Reasignar, session: Session = Depends(get_session)):
+    """Cambia el jugador de un turno y recalcula a quién le tocaba en los siguientes."""
+    partida = session.get(Partida, partida_id)
+    if not partida:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+    turno = session.get(Turno, datos.desde_turno_id)
+    if not turno or turno.partida_id != partida_id:
+        raise HTTPException(status_code=404, detail="Turno no encontrado")
+    if datos.jugador_id not in _jugadores_de_partida(session, partida_id):
+        raise HTTPException(status_code=400, detail="Ese jugador no está en la partida")
+
+    _reset_y_replay(session, partida, reasignar=(turno.numero, datos.jugador_id))
+    session.add(partida)
+    session.commit()
+    events.broadcast(partida_id)
+    return _correccion(session, partida_id)
+
+
+@router.post("/{partida_id}/turnos/{turno_id}/eliminar", response_model=Correccion)
 def eliminar_turno(
     partida_id: int,
     turno_id: int,
@@ -383,27 +492,20 @@ def eliminar_turno(
     if not turno or turno.partida_id != partida_id:
         raise HTTPException(status_code=404, detail="Turno no encontrado")
 
-    numero_eliminado = turno.numero
-    session.delete(turno)
-    session.flush()
+    antes = _antes_de_corregir(session, partida)
 
-    # Renumerar turnos posteriores (asc para evitar colisiones de unique constraint)
-    posteriores = session.exec(
-        select(Turno)
-        .where(Turno.partida_id == partida_id, Turno.numero > numero_eliminado)
-        .order_by(Turno.numero.asc())
-    ).all()
-    for t in posteriores:
-        t.numero -= 1
-        session.add(t)
-    session.flush()
+    numero_eliminado = turno.numero
+    saca = turno.jugador_id if numero_eliminado == 1 else None   # el saque sigue siendo suyo
+    session.delete(turno)
+    _renumerar(session, partida_id, numero_eliminado + 1, -1)
 
     # Resetear y replay
-    _reset_y_replay(session, partida)
+    ahora = _reset_y_replay(session, partida, saca)
 
     session.add(partida)
     session.commit()
     events.broadcast(partida_id)
+    return _correccion(session, partida_id, _proponer_reasignacion(session, partida, antes, ahora))
 
 
 @router.delete("/{partida_id}/turnos/ultimo", status_code=204)
@@ -420,12 +522,14 @@ def deshacer_ultimo_turno(partida_id: int, session: Session = Depends(get_sessio
     if not turnos:
         raise HTTPException(status_code=400, detail="No hay turnos que deshacer")
 
+    saca = turnos[0].jugador_id   # sigue sacando el mismo aunque se deshaga el saque
+
     # Borrar el último
     session.delete(turnos[-1])
     session.flush()
 
     # Resetear partida al estado inicial y hacer replay de los turnos restantes
-    _reset_y_replay(session, partida)
+    _reset_y_replay(session, partida, saca)
 
     session.add(partida)
     session.commit()

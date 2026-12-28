@@ -9,7 +9,7 @@ import ResultadoBanner from '../components/partida/ResultadoBanner'
 import FormularioTurno from '../components/partida/FormularioTurno'
 import BarraCamara from '../components/partida/BarraCamara'
 import HistorialTurnos from '../components/partida/HistorialTurnos'
-import { toastLogrosNuevos } from '../utils/toast'
+import { toastLogrosNuevos, toastTurno } from '../utils/toast'
 import { parseFecha, localInputAUtc } from '../utils/fecha'
 
 export default function Partida() {
@@ -17,7 +17,14 @@ export default function Partida() {
   const navigate = useNavigate()
   const location = useLocation()
   const desktop = useMediaQuery('(min-width: 1024px)')
-  const { partida, estado, turnos, tiros, jugadores, faltas, stats, loading, reload, ultimoReload } = usePartidaData(id)
+  const { partida, estado, turnos, tiros, jugadores, faltas, stats, loading, reload, ultimoReload } = usePartidaData(id, {
+    // La cámara ha apuntado un turno: decirlo aquí, que nadie ha tocado el móvil
+    onTurnoCamara: t => {
+      if (!partida) return
+      toastTurno(t, { partida, jugadores, faltas })
+      toastLogrosNuevos(t.logros_nuevos)
+    },
+  })
 
   // La cámara solo sabe de bola 8
   const { camara, cambiarAutomatico } = useCamara(partida?.estado === 'en_curso' && partida?.modalidad === 'bola8')
@@ -185,6 +192,9 @@ export default function Partida() {
   const faltaPersonalId = partida.modalidad === 'bola8'
     ? (statsActual?.falta_frecuente_bola8_id ?? null)
     : (statsActual?.falta_frecuente_bola9_id ?? null)
+
+  // Falta con un toque en el último turno; recién acabada también, que puede cambiar quién gana
+  const faltaRapida = !finalizada || (!!partida.fecha_fin && Date.now() - parseFecha(partida.fecha_fin) < 10 * 60_000)
 
   function buildEquipo(ids) {
     return ids.map(jid => ({
@@ -593,6 +603,7 @@ export default function Partida() {
             editarInicial={editarTurno}
             abiertoInicial={desktop}
             automatico={automatico}
+            faltaRapida={faltaRapida}
           />
         </div>
       </div>

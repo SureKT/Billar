@@ -17,12 +17,17 @@ def set_loop(loop: asyncio.AbstractEventLoop) -> None:
     _loop = loop
 
 
-def broadcast(partida_id: int) -> None:
-    """Notifica a todos los clientes suscritos a esta partida."""
+def enviar(partida_id: int, texto: str) -> None:
+    """Manda un mensaje (una línea) a todos los clientes suscritos a esta partida."""
     if _loop is None:
         return
     for q in list(_subscribers.get(partida_id, [])):
         try:
-            _loop.call_soon_threadsafe(q.put_nowait, "update")
+            _loop.call_soon_threadsafe(q.put_nowait, texto)
         except Exception:
             pass
+
+
+def broadcast(partida_id: int) -> None:
+    """La partida ha cambiado: que cada cliente la vuelva a pedir."""
+    enviar(partida_id, "update")

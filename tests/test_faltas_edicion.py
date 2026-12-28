@@ -65,7 +65,7 @@ def test_insertar_con_varias_faltas(client, partida, falta):
     dos = [falta["Falta de banda"], falta["Doble golpe"]]
     r = client.post(f"/api/partidas/{pid}/turnos/insertar", json={
         "despues_de_numero": 1, "jugador_id": b, "bolas_metidas": [], "falta_ids": dos})
-    assert r.json()[1]["faltas_ids"] == dos
+    assert r.json()["turnos"][1]["faltas_ids"] == dos
 
 
 def test_corregir_una_de_las_tres_faltas_reabre_la_partida(client, partida, falta):
