@@ -41,18 +41,22 @@ cámara ─RTSP→ MediaMTX ─→ servicio.py ── 5 observaciones/s ──�
    aplica). Cada `tiro` se **confirma con un segundo estado** (3 s más de reposo o el
    del tiro siguiente): una "metida" que sigue en la mesa no lo estaba (`corregidas`).
    Por eso el tiro se emite unos segundos después de pararse las bolas. Fases:
-   preparación → juego (saque) → fin (8 metida).
+   preparación → juego (saque) → fin (8 metida, o 9 en bola 9). Si se juega a bola 8 o a bola 9 lo
+   dice el montaje: triángulo de 15 o rombo de 9.
 5. **Contacto** (`contacto.py`): los fotogramas del tiro a 30 fps → en cuál deja su sitio
    cada bola → la primera tras arrancar la blanca es la tocada (comprobando que la blanca
    llegó hasta ella y compensando el zoom del autoenfoque). Si no es legal para el grupo
    del jugador, el turno lleva la falta "No toca objetivo legal". Ante la duda (dos bolas
    a la vez, un roce) no se marca nada.
-6. **Servicio** (`servicio.py`): registra cada `tiro` como turno en la partida en curso
+6. **Banda** (`banda.py`): si no ha entrado ninguna, se siguen las bolas a 15 fps desde el
+   contacto y se mira cuánto se acercan a los bordes. Una bola que rebota queda siempre a 55 px;
+   si todas las que se mueven se han visto enteras y ninguna baja de 70, "Falta de banda".
+7. **Servicio** (`servicio.py`): registra cada `tiro` como turno en la partida en curso
    de la app. Solo se enlaza al ver el saque: a una partida sin turnos, o a una creada
    hasta 2 min después (los tiros esperan en cola), o cuando se pulsa «Seguir» en la app.
    Solo apunta con el interruptor «Automático» de la app encendido, que le llega en la
    respuesta del latido. Todo queda además en `eventos.jsonl` + fichas jpg.
-7. **Vídeo** (`clips.py`): cada tiro de una partida enlazada se guarda en la app
+8. **Vídeo** (`clips.py`): cada tiro de una partida enlazada se guarda en la app
    (`POST /api/partidas/{id}/tiros` + `PUT /api/tiros/{id}/clip`) con sus posiciones de antes y
    después y un mp4 de ~0,5 MB. También sin «Automático»: no toca los turnos. Va en un hilo
    aparte; si falla, el turno se apunta igual.
@@ -65,6 +69,7 @@ cámara ─RTSP→ MediaMTX ─→ servicio.py ── 5 observaciones/s ──�
 | `bolas.py` | Detección, rasgos de color y numeración de bolas; mapa de tapados. |
 | `tiros.py` | Observaciones, mapa de bolas, fases y eventos. |
 | `contacto.py` | Primera bola que toca la blanca, a 30 fps. |
+| `banda.py` | Si alguna bola llega a banda, a 15 fps. |
 | `clips.py` | Fotogramas del tiro → mp4 recortado a la mesa. |
 | `servicio.py` | Directo → turnos en la app. |
 | `analizar_video.py` | Grabaciones → lista de eventos + fichas antes/después. Caché de observaciones en paralelo. |

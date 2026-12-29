@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import servicio  # noqa: E402
+from bolas import Bola  # noqa: E402
 from contacto import Contacto  # noqa: E402
 from tiros import EstadoMesa, Evento  # noqa: E402
 
@@ -18,6 +19,7 @@ class App:
     def __init__(self):
         self.partida, self.turnos, self.tiros = None, [], []
         self.camara = {"automatico": True, "desde": None, "seguir": None}
+        self.objetivo = 1       # bola 9: la más baja según la app
 
     def crear(self, hace_s: float, turnos: int = 0, modalidad: str = "bola8"):
         fecha = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=hace_s)
@@ -29,7 +31,11 @@ class App:
         if ruta == "/camara/latido":
             return self.camara
         if ruta == "/faltas":
-            return [{"id": 2, "nombre": "No toca objetivo legal"}]
+            return [{"id": 2, "nombre": "No toca objetivo legal"}, {"id": 3, "nombre": "Falta de banda"}]
+        if ruta.endswith("/estado"):
+            return {"bola_objetivo": self.objetivo}
+        if ruta == "/partidas/7":
+            return self.partida
         if ruta == "/partidas":
             return [self.partida] if self.partida else []
         if metodo == "POST" and ruta.endswith("/tiros"):
@@ -60,9 +66,9 @@ def app(monkeypatch):
     _espera_video()   # nada en segundo plano cuando se quite la API simulada
 
 
-def tiro(metidas, hace_s=0.0, saque=False):
+def tiro(metidas, hace_s=0.0, saque=False, modalidad="bola8"):
     t = time.monotonic() - hace_s
-    return Evento("tiro", t - 5, t, metidas=metidas, movidas=[0], aparecidas=[], saque=saque)
+    return Evento("tiro", t - 5, t, metidas=metidas, movidas=[0], aparecidas=[], saque=saque, modalidad=modalidad)
 
 
 def test_partida_creada_antes_del_saque(app):
@@ -76,6 +82,7 @@ def test_partida_creada_antes_del_saque(app):
 @pytest.mark.parametrize("en_mano, metidas, d, movidas, apuntado", [
     (True, [0], None, [], False),             # la vuelven a coger
     (True, [], (340, 300), [0], False),       # la empujan 5 cm
+    (True, [], (338, 434), [0], False),       # la cogen y la dejan 20 cm más allá (29-12)
     (True, [], (300, 900), [0], True),        # tira y no toca nada
     (True, [0], None, [4], True),             # tira y se le va dentro
     (False, [0], None, [], True),             # blanca dentro sin tocar nada (26-12)
@@ -132,12 +139,52 @@ def test_partida_jugada_sin_app_no_pasa_a_la_siguiente(app):
     assert app.turnos == []
 
 
-def test_bola_9_no_se_registra(app):
+def test_la_partida_tiene_que_ser_de_lo_que_se_ha_montado(app):
     e = servicio.Enlace()
     app.crear(hace_s=10, modalidad="bola9")
     servicio.registrar(servicio.Visto(tiro([], saque=True)), e)
     servicio.registrar(servicio.Visto(tiro([3])), e)
     assert app.turnos == []
+    app.crear(hace_s=1)                     # se dan cuenta y crean la buena: no se pierde nada
+    servicio.enlazar(e)
+    assert app.turnos == [[], [3]]
+
+
+def _nueve(app, *tiros):
+    e = servicio.Enlace()
+    app.crear(hace_s=10, modalidad="bola9")
+    for v in (servicio.Visto(tiro([], 9, saque=True, modalidad="bola9")), *tiros):
+        servicio.registrar(v, e)
+    return e
+
+
+def test_bola_9_vuelve_la_9_si_la_app_dice_que_se_sigue(app):
+    e = _nueve(app, servicio.Visto(tiro([9], modalidad="bola9")))
+    assert app.turnos == [[], [9]]
+    app.partida["estado"] = "finalizada"
+    assert not servicio.vuelve_la_nueve(e)
+    app.partida["estado"] = "en_curso"        # le han añadido una falta
+    assert servicio.vuelve_la_nueve(e) and not servicio.vuelve_la_nueve(e)
+
+
+def test_bola_9_no_se_pregunta_sin_fin_por_una_partida_acabada(app, monkeypatch):
+    import urllib.error
+    e = _nueve(app, servicio.Visto(tiro([9], modalidad="bola9")))
+    e.nueve_dentro -= servicio.NUEVE_ESPERA_S + 1
+    assert not servicio.vuelve_la_nueve(e) and e.nueve_dentro is None
+    e = _nueve(app, servicio.Visto(tiro([9], modalidad="bola9")))
+
+    def borrada(metodo, ruta, datos=None):
+        raise urllib.error.HTTPError(ruta, 404, "no existe", None, None)
+    monkeypatch.setattr(servicio, "_api", borrada)
+    assert not servicio.vuelve_la_nueve(e) and e.nueve_dentro is None
+
+
+def test_bola_9_apuntada_a_mano_no_vuelve_antes_de_tiempo(app):
+    e = _nueve(app)
+    e.mando.automatico = False
+    servicio.registrar(servicio.Visto(tiro([9], modalidad="bola9")), e)
+    assert not servicio.vuelve_la_nueve(e)    # en curso, pero es que aún no lo han apuntado
 
 
 def test_partida_creada_tarde(app):
@@ -156,9 +203,9 @@ def test_partida_creada_tarde(app):
     assert app.turnos == [[0, 10], [13]]
 
 
-def _ev(metidas, en_mesa):
-    e = tiro(metidas)
-    e.antes = EstadoMesa(t=0, bolas={n: (0.0, 0.0) for n in en_mesa}, triangulo=False)
+def _ev(metidas, en_mesa, modalidad="bola8"):
+    e = tiro(metidas, modalidad=modalidad)
+    e.antes = EstadoMesa(t=0, bolas={n: (0.0, 0.0) for n in en_mesa})
     return e
 
 
@@ -178,10 +225,65 @@ def test_objetivo_ilegal(primera, segura, grupo, metidas, en_mesa, ilegal):
     assert servicio.objetivo_ilegal(_ev(metidas, en_mesa), Contacto(primera, segura), grupo) is ilegal
 
 
-def test_la_falta_de_contacto_se_envia_a_la_app(app, monkeypatch):
-    enviados = []
-    monkeypatch.setattr(servicio, "_api", lambda m, r, d=None: (enviados.append(d) if m == "POST" and r.endswith("/turnos") else None) or app(m, r, d))
+def test_el_zoom_del_autoenfoque_no_mueve_bolas():
+    """29-12-2026, partida 110, turno 5: seis bolas quietas parecían movidas 3-5 px."""
+    antes = {0: (367, 546), 5: (446, 682), 4: (248, 1201), 6: (279, 154), 7: (76, 1281), 10: (137, 87),
+             12: (121, 930), 14: (187, 1184), 8: (380, 936), 2: (500, 700)}
+    ev = tiro([])
+    ev.antes = EstadoMesa(t=0, bolas=antes)
+    zoom = {n: (380 + (x - 380) * 1.006, 733 + (y - 733) * 1.006) for n, (x, y) in antes.items()}
+    ev.despues = EstadoMesa(t=5, bolas=zoom | {0: (522, 700), 5: (635, 1163), 2: (505, 700)})
+    assert servicio._cambian(ev) == {0, 2, 5}       # la 2, rozada 5 px, sí se ha movido
+    ev.despues = EstadoMesa(t=5, bolas={0: (522, 700), 5: (635, 1163), 8: (380, 936)})
+    assert servicio._cambian(ev) == {0, 5}          # con pocas bolas quietas no se ajusta nada
+
+
+def test_con_la_senal_cortada_no_se_inventa_falta_de_banda(monkeypatch):
+    monkeypatch.setattr(servicio, "detectar_bolas", lambda img: [Bola(380, 700), Bola(380, 400)])
+    monkeypatch.setattr(servicio.cv2, "imdecode", lambda jpg, modo: jpg)
+    mesa = type("M", (), {"rectificar": staticmethod(lambda img: img)})
+    ev = tiro([])
+    ev.antes = ev.despues = EstadoMesa(t=0, bolas={0: (380, 700), 3: (380, 400)})
+    tramo = [(ev.t_inicio + k / 30, None) for k in range(-30, 90)]
+    assert servicio.mirar_banda(ev, None, tramo, mesa).llega is False
+    assert servicio.mirar_banda(ev, None, tramo[:50] + tramo[65:], mesa).llega is None
+
+
+@pytest.mark.parametrize("primera, segura, metidas, en_mesa, app_dice, ilegal", [
+    (3, True, [], {0, 3, 5, 9}, 3, False),
+    (5, True, [], {0, 3, 5, 9}, 3, True),
+    (5, True, [9], {0, 3, 5, 9}, 3, True),         # la 9 con falta: la app la devuelve a la mesa
+    (5, False, [], {0, 3, 5, 9}, 3, False),
+    (None, True, [], {0, 3, 5, 9}, 3, True),
+    (5, True, [], {0, 3, 5, 9}, 5, False),         # la app da por metida la 3: no se sabe quién acierta
+    (5, True, [], {0, 5, 9}, 3, False),            # la 3 no se ve
+])
+def test_objetivo_ilegal_en_bola_9(primera, segura, metidas, en_mesa, app_dice, ilegal):
+    ev = _ev(metidas, en_mesa, "bola9")
+    assert servicio.objetivo_ilegal(ev, Contacto(primera, segura), None, app_dice) is ilegal
+
+
+@pytest.fixture
+def enviados(app, monkeypatch):
+    res = []
+
+    def api(m, r, d=None):
+        if m == "POST" and r.endswith("/turnos"):
+            res.append(d)
+        return app(m, r, d)
+    monkeypatch.setattr(servicio, "_api", api)
     monkeypatch.setattr(servicio, "_faltas", {})
+    return res
+
+
+@pytest.mark.parametrize("llega, primera, falta", [(False, 1, 3), (None, 1, None), (True, 1, None), (False, 4, 2)])
+def test_la_falta_de_banda_se_envia_a_la_app(app, enviados, llega, primera, falta):
+    v = servicio.Visto(_ev([], {0, 1, 4, 9}, "bola9"), Contacto(primera, True), servicio.Banda(llega))
+    _nueve(app, v)
+    assert enviados[-1]["falta_id"] == falta      # sin tocar bola legal, la banda da igual
+
+
+def test_la_falta_de_contacto_se_envia_a_la_app(app, enviados):
     e = servicio.Enlace()
     app.crear(hace_s=60)
     app.partida.update(equipo1_jugadores=[1], equipo2_jugadores=[2], equipo1_grupo="lisas", equipo2_grupo="rayadas")
@@ -201,7 +303,7 @@ def _visto(metidas, hace_s=0.0, saque=False, mp4=b"video"):
     f.set_result(mp4) if isinstance(mp4, bytes) else f.set_exception(mp4)
     ev = tiro(metidas, hace_s, saque)
     ev.antes = EstadoMesa(t=0, bolas={0: (380.0, 1467.0), 3: (0.0, 0.0)})
-    return servicio.Visto(ev, None, f, 1.5, 6.0)
+    return servicio.Visto(ev, clip=f, antelacion=1.5, duracion=6.0)
 
 
 @pytest.fixture
@@ -305,7 +407,7 @@ def _evento(registrador, ev):
 def test_el_cambio_se_mira_en_cada_tiro(app, monkeypatch, tmp_path):
     monkeypatch.setattr(servicio, "CARPETA", tmp_path)
     monkeypatch.setattr(servicio, "ficha", lambda *a: None)
-    r = servicio.Registrador(_Lector())
+    r = servicio.Registrador(_Lector(), servicio.SeguidorPartida())
     app.crear(hace_s=60)
     _evento(r, tiro([], 9, saque=True))
     app.camara["automatico"] = False

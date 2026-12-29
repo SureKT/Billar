@@ -91,6 +91,12 @@ class Turno(SQLModel, table=True):
         self.bolas_metidas_json = json.dumps(value if value is not None else [])
 
     @property
+    def bolas_caidas(self) -> list[int]:
+        """Todas las que cayeron: también la 9 metida con falta, que vuelve a la mesa y no
+        cuenta como metida."""
+        return self.bolas_metidas + ([9] if self.es_respot else [])
+
+    @property
     def faltas_ids(self) -> list[int]:
         try:
             result = json.loads(self.faltas_ids_json or "[]")

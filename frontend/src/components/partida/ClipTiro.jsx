@@ -1,10 +1,11 @@
 import { BolaPool } from '../Bola'
+import { bolasCaidas } from '../../utils/faltas'
 
 // ¿La cámara vio las mismas bolas que tiene apuntadas el turno?
 export function camaraDifiere(tiro, turno) {
   if (!tiro || !turno) return false
   const orden = l => [...(l ?? [])].sort((a, b) => a - b).join()
-  return orden(tiro.metidas) !== orden(turno.bolas_metidas)
+  return orden(tiro.metidas) !== orden(bolasCaidas(turno))
 }
 
 export function CamaraVio({ tiro, size = 20 }) {

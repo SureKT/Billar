@@ -80,6 +80,8 @@ graba en `/srv/billar/videos/mesa/`. Código en `vision/` (README con el detalle
 | Numeración (blanco/negro/tono/brillo + asignación húngara; lisa/rayada por el blanco visible hasta el borde de la bola; bola quieta conserva número) | `bolas.py` | Hecho con luz de día. Las etiquetas lisa/rayada separan sin solape en 1663 recortes. **Sin probar con luz de noche** (prototipos de color medidos de día). |
 | Tiros: mapa de bolas que persiste bajo brazos; movimiento = bolas sueltas que ruedan (compensando el temblor de imagen); estado al reposar; comparación (metidas / movidas / aparecidas); cada tiro se confirma con un segundo estado | `tiros.py` | Hecho. Sobre las 4 grabaciones del 26-12 (4 partidas, ~32 min de juego): 88 tiros, ninguna bola contada dos veces, las bolas que quedan al final de cada partida coinciden con el vídeo y la 8 de la última partida cae en su tiro. Tiros rápidos (el jugador tira 1-2 s después de pararse la blanca) salen separados. |
 | Primera bola tocada por la blanca (30 fps) → falta "No toca objetivo legal" | `contacto.py` | Hecho. En las partidas 103-106 (75 tiros sin contar saques): 70 seguros, 5 dudosos, ninguna falta falsa; de las 2 faltas apuntadas, 1 segura y 1 dudosa (dos bolas casi a la vez). |
+| ¿Llega alguna bola a banda? → "Falta de banda" | `banda.py` | Hecho (29-12-2026). Ver "Falta de banda". |
+| Bola 9: rombo montado, números 0-9, la 9 acaba la partida, objetivo = la más baja | `tiros.py`, `servicio.py` | Hecho (29-12-2026). Ver "Bola 9". |
 | Servicio en directo (RTSP → tiros → POST turno en la partida en curso) | `servicio.py` + `Dockerfile` | Hecho. Apunta los turnos si el interruptor «Automático» de la app está encendido (de serie, sí); los tiros y su vídeo se guardan siempre. |
 | Analizador sin conexión con fichas antes/después por evento | `analizar_video.py` | Hecho. |
 
@@ -101,9 +103,17 @@ caigan. Con muestreos distintos, dos tiros de esas partidas salían mal 1 de cad
 de más), casi siempre con bola en mano. Corregido el 28-12; ahora 24 muestreos × 4 partidas = 96 de 96
 iguales a la app. Para tocar `tiros.py`, comparar siempre con muchos muestreos, no con uno.
 
+**Cámara encendida a última hora** (29-12): si arranca mientras se monta, el montaje cuenta aunque no
+cambie ninguna bola de las que había visto. Antes no lo declaraba y se perdía la partida entera.
+
+**Validado el 29-12-2026** con las 10 partidas grabadas (103-112, dos de bola 9): 24 muestreos × 10 = 240
+de 240 iguales a la app. En los 58 tiros sin bola metida, las 2 faltas de banda apuntadas salen siempre
+y no hay ninguna falsa. Grabaciones, turnos y copia de la base en `/srv/billar/grabaciones-prueba/`.
+
 Qué no cuenta como tiro cuando solo cambia la blanca:
 - Se mueve menos de 3 cm (`RETOQUE_PX`): la han rozado con el taco o recolocado.
-- Con bola en mano en la app, desaparece o se mueve menos de 15 cm (`Evento.recolocada`): la están
+- Con bola en mano en la app, desaparece o se mueve menos de 35 cm (`Evento.recolocada`; eran 15
+  hasta que en la partida 109 se recolocó a 20 y 1 de cada 5 muestreos ponía un turno de más): la están
   colocando. Un tiro que no toca nada la mueve 50 cm o más, y ese sí se apunta.
 - Reaparece justo donde estaba: el taco la escondía al apuntar.
 
@@ -111,23 +121,49 @@ Limitaciones conocidas:
 - La partida se puede crear en la app antes del saque o hasta 2 min después (15 min si solo
   se ha sacado); los tiros vistos mientras tanto se recuperan. Más tarde, o si la cámara no
   vio el saque, hay que pulsar «Seguir» en la partida.
-- Solo Bola 8 (el rombo de Bola 9 no se reconoce como triángulo: no se anota nada).
-- Faltas manuales: falta de banda, tocar bolas, doble golpe, tronera incorrecta, pie en el
-  suelo, bola fuera. Blanca dentro y 8 ilegal las aplica la app; objetivo ilegal, la cámara.
+- La partida de la app tiene que ser de lo que se ha montado (triángulo = bola 8, rombo = bola 9). Si
+  no coincide no se apunta nada hasta que se cree la buena.
+- Faltas manuales: tocar bolas, doble golpe, tronera incorrecta, pie en el suelo, bola fuera.
+  Blanca dentro y 8 ilegal las aplica la app; objetivo ilegal y falta de banda, la cámara.
 - El autoenfoque del móvil hace un zoom de ±5 px: conviene fijar el enfoque en IP Webcam.
 - Los tiros se anotan ~5 s después de pararse las bolas (2 s de reposo + 3 s de
   confirmación).
 - Luz de noche sin probar (prototipos de color y corte lisa/rayada medidos de día).
 - La **plantilla de saque** de bola 8 puede quedarse en la mesa con bolas encima: es fina
-  y gris oscura, se borra de la imagen antes de buscar bolas. La de bola 9 (flecha) está
-  sin probar con bolas, igual que el resto de bola 9.
+  y gris oscura, se borra de la imagen antes de buscar bolas. La de bola 9 (flecha) también.
 - La grabación continua (~7 GB/h) se borra sola a los 30 días (MediaMTX). Las que sirven para
   comprobar cambios se apartan a `/srv/billar/grabaciones-prueba/`, donde no se borran. Los
   vídeos de cada tiro se guardan siempre.
 
+## Falta de banda
+
+Si no entra ninguna bola, tras el contacto alguna (la que sea) tiene que tocar banda.
+
+- **Cómo se sabe que toca**: al rebotar, el centro de una bola queda siempre a la misma distancia del
+  borde de la mesa rectificada: 55 px (medido en 217 rebotes, casi todos entre 49 y 65; 7 px = 1 cm).
+  No hace falta reconocer el rebote: basta con cuánto se ha acercado la que más.
+- **Solo se marca si es seguro**: todas las que se mueven, vistas de principio a fin, y ninguna a
+  menos de 70 px. Entre "la toca" y "se queda a 2 cm" no se marca nada y se corrige a mano con
+  «+ Falta»: quitar una falta que no fue molesta más que añadir una.
+- Solo se mira cuando importa (sin bolas metidas ni otra falta) y se deja en cuanto una bola se
+  acerca a una banda.
+- Todo lo que pasa antes del contacto no cuenta: la blanca puede dar primero en banda.
+
+## Bola 9
+
+- **La modalidad la dice la mesa**: rombo 1-2-3-2-1 = bola 9. Desde ahí solo se buscan los números
+  0-9, que además quita las confusiones entre lisas y rayadas del mismo color.
+- **Objetivo**: la más baja de la mesa. Solo se marca falta si coinciden lo que se ve y lo que tiene
+  apuntado la app; si no, alguien se ha equivocado y no se sabe quién.
+- **La 9 con falta vuelve a la mesa** y la partida sigue. Quien manda es la app: si tras meter la 9
+  la partida sigue en curso (blanca dentro, objetivo ilegal o una falta añadida a mano), la cámara
+  sigue. Recolocar la 9 y la blanca a mano no es un tiro.
+- Al apuntar para sacar, la mano puede parecer bolas o tapar parte del montaje: mientras la blanca y
+  casi todo el montaje sigan en su sitio, nadie ha sacado.
+
 ## Interruptor «Automático»
 
-- Está en la página de la partida y **solo aparece con la cámara emitiendo** (y en bola 8). La
+- Está en la página de la partida y **solo aparece con la cámara emitiendo**. La
   app no ve la cámara: `vision/` manda un latido cada 2 s (`POST /api/camara/latido`) con si hay
   señal y qué partida sigue, y la respuesta le trae el ajuste. Sin latidos 10 s = sin cámara.
 - Es un ajuste de la mesa, no de la partida (hay una sola cámara): se recuerda para la siguiente.

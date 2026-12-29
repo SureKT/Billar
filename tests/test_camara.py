@@ -64,11 +64,11 @@ def test_seguir_una_partida_ya_empezada(client):
     assert client.get("/api/camara").json()["partida_id"] == pid
 
 
-@pytest.mark.parametrize("modalidad, turnos", [("bola8", 0), ("bola9", 2)])
-def test_no_se_engancha_sin_saque_ni_en_bola_9(client, modalidad, turnos):
+@pytest.mark.parametrize("modalidad, turnos, seguir", [("bola8", 0, False), ("bola9", 0, False), ("bola9", 2, True)])
+def test_se_engancha_solo_con_la_partida_empezada(client, modalidad, turnos, seguir):
     pid = crear(client, modalidad, turnos)
     poner(client, True, pid)
-    assert latido(client)["seguir"] is None
+    assert latido(client)["seguir"] == (pid if seguir else None)
 
 
 def test_apagarlo_cancela_el_enganche(client):

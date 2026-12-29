@@ -8,7 +8,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bolas import COLORES, ESCALA_OCUPADO, RADIO, Bola, color_de  # noqa: E402
 from mesa import SALIDA_ALTO, SALIDA_ANCHO  # noqa: E402
-from tiros import OBS_HZ, Observacion, SeguidorPartida  # noqa: E402
+from tiros import OBS_HZ, Observacion, SeguidorPartida, montaje  # noqa: E402
 
 FORMA = (SALIDA_ALTO // ESCALA_OCUPADO, SALIDA_ANCHO // ESCALA_OCUPADO)
 DT = 1 / OBS_HZ
@@ -40,6 +40,16 @@ def triangulo() -> dict[int, tuple[float, float]]:
             if n == 16:
                 break
             pos[n] = (380 + (i - fila / 2) * 2 * RADIO, 300 + fila * 1.75 * RADIO)
+            n += 1
+    pos[0] = (380, 1100)
+    return pos
+
+
+def rombo() -> dict[int, tuple[float, float]]:
+    pos, n = {}, 1
+    for fila, cuantas in enumerate((1, 2, 3, 2, 1)):
+        for i in range(cuantas):
+            pos[n] = (380 + (i - (cuantas - 1) / 2) * 2 * RADIO, 400 - fila * 1.75 * RADIO)
             n += 1
     pos[0] = (380, 1100)
     return pos
@@ -219,15 +229,40 @@ def test_triangulo_recolocado_a_mano_no_es_saque():
     sim = Simulador()
     tri = triangulo()
     sim.reposo(tri)
-    # Se sacan cuatro bolas del triángulo (ya no lo es) y la blanca sigue en su sitio
+    # Se sacan cuatro bolas del triángulo y la blanca sigue en su sitio
     tocado = dict(tri)
     for i, n in enumerate((5, 15, 9, 3)):
         tocado[n] = (120 + 150 * i, 1200)
     sim.tiro(tri, tocado, pasos=6)
     sim.reposo(tocado)
-    assert not sim.seg.estado.triangulo
     assert not _tiros(sim)
     assert sim.seg.fase == "preparacion"
+
+
+def test_camara_encendida_mientras_se_monta():
+    """29-12-2026: al arrancar solo se veía la blanca; el triángulo que venía después no se
+    declaraba y la partida entera se perdía."""
+    for listas, sueltas in ((triangulo(), range(16)), (rombo(), range(10))):
+        sim = Simulador()
+        sim.reposo({0: listas[0]}, 3)
+        sim.reposo(listas)
+        assert sim.seg.fase == "preparacion"
+        mesa = {n: p for n, p in disperso().items() if n in sueltas}
+        sim.tiro(listas, mesa)
+        sim.reposo(mesa)
+        [saque] = _tiros(sim)
+        assert saque.saque and saque.metidas == []
+
+
+def test_saque_flojo_que_apenas_abre_el_triangulo():
+    sim = Simulador()
+    tri = triangulo()
+    sim.reposo(tri)
+    abierto = dict(tri) | {0: (380, 700), 11: (250, 600), 15: (520, 600), 14: (430, 560), 12: (330, 640)}
+    sim.tiro(tri, abierto)
+    sim.reposo(abierto)
+    [saque] = _tiros(sim)
+    assert saque.saque and saque.metidas == []
 
 
 def test_blanca_dentro_y_colocada_a_mano():
@@ -455,3 +490,103 @@ def test_rozar_la_blanca_no_es_un_tiro_pero_fallar_si():
         sim.tiro(a, d, pasos=2)
         sim.reposo(d)
         assert len(_tiros(sim)) == tiros, dx
+
+
+# -- bola 9 ------------------------------------------------------------------------------
+
+def test_montajes():
+    giro = np.array([[0.94, -0.342], [0.342, 0.94]])          # 20 grados
+    r = np.array([p for n, p in rombo().items()])
+    assert montaje([tuple(p) for p in r]) == "bola9"
+    assert montaje([tuple(p) for p in (r - 380) @ giro + 380]) == "bola9"
+    t = triangulo()
+    assert montaje(list(t.values())) == "bola8"
+    # Triángulo a medio montar con nueve bolas, y nueve bolas sueltas
+    assert montaje([t[n] for n in range(1, 10)]) is None
+    assert montaje([p for n, p in disperso().items() if n < 9]) is None
+
+
+def test_una_mano_al_apuntar_no_deshace_el_montaje():
+    """29-12-2026: al apuntar para sacar, la mano parecía cinco bolas más y se tapaban dos del
+    rombo. El saque dejaba de serlo y se perdía la partida entera."""
+    assert montaje(list(rombo().values()) + [(500 + 38 * k, 1300) for k in range(6)]) == "bola9"
+    sim = Simulador()
+    sim.reposo(rombo())
+    tocado = {n: p for n, p in rombo().items() if n not in (4, 9)}
+    sim.reposo(tocado)
+    mesa = {n: p for n, p in disperso().items() if n <= 9}
+    sim.tiro(tocado, mesa)
+    sim.reposo(mesa)
+    [saque] = _tiros(sim)
+    assert saque.saque and saque.metidas == []
+
+
+def _bola9() -> tuple[Simulador, dict]:
+    sim = Simulador()
+    sim.reposo(rombo())
+    mesa = {n: p for n, p in disperso().items() if n <= 9 and n != 6}
+    sim.tiro(rombo(), mesa)
+    sim.reposo(mesa)
+    return sim, mesa
+
+
+def test_bola_9_del_saque_a_la_9():
+    sim, mesa = _bola9()
+    [saque] = _tiros(sim)
+    assert saque.saque and saque.metidas == [6] and saque.modalidad == "bola9" and sim.seg.final == 9
+    sin_8 = {n: p for n, p in mesa.items() if n != 8} | {0: (300, 1300)}
+    sim.tiro(mesa, sin_8)
+    sim.reposo(sin_8)
+    assert _tiros(sim)[-1].metidas == [8] and sim.seg.fase == "juego"     # la 8 es una más
+    sin_9 = {n: p for n, p in sin_8.items() if n != 9} | {0: (500, 1200)}
+    sim.tiro(sin_8, sin_9)
+    sim.reposo(sin_9)
+    ultimo = _tiros(sim)[-1]
+    assert ultimo.metidas == [9] and ultimo.acaba and sim.seg.fase == "fin"
+
+
+def _meter_la_9(con: set[int]):
+    sim, mesa = _bola9()
+    sin = {n: p for n, p in mesa.items() if n not in con | {9}} | ({} if 0 in con else {0: (300, 1300)})
+    sim.tiro(mesa, sin)
+    sim.reposo(sin)
+    return sim, sin
+
+
+def test_la_9_con_la_blanca_vuelve_a_la_mesa_y_se_sigue():
+    sim, mesa = _meter_la_9({0})
+    ev = _tiros(sim)[-1]
+    assert ev.metidas == [0, 9] and not ev.acaba and sim.seg.fase == "juego"
+    n = len(_tiros(sim))
+    con_9 = mesa | {9: (380, 367)}
+    sim.reposo(con_9)
+    con_9[0] = (500, 1100)
+    sim.reposo(con_9)
+    assert len(_tiros(sim)) == n and sim.seg.estado.numeros == set(con_9)   # colocarlas no es tirar
+    sin_1 = {k: p for k, p in con_9.items() if k != 1} | {0: (250, 900)}
+    sim.tiro(con_9, sin_1)
+    sim.reposo(sin_1)
+    assert _tiros(sim)[-1].metidas == [1]
+
+
+def test_la_9_con_una_falta_que_solo_sabe_la_app():
+    sim, mesa = _meter_la_9(set())
+    assert sim.seg.fase == "fin"
+    sim.seg.sigue()
+    con_9 = mesa | {9: (380, 367)}
+    sim.reposo(con_9)
+    otra = con_9 | {0: (560, 700)}
+    sim.tiro(con_9, otra)
+    sim.reposo(otra)
+    assert _tiros(sim)[-1].metidas == [] and _tiros(sim)[-1].movidas == [0]
+
+
+def test_seguir_una_de_bola_9_ya_empezada():
+    sim = Simulador()
+    sim.seg.jugar_a("bola9")
+    mesa = {n: p for n, p in disperso().items() if n in (0, 7, 8, 9)}
+    sim.reposo(mesa)
+    sin_8 = {n: p for n, p in mesa.items() if n != 8} | {0: (300, 1300)}
+    sim.tiro(mesa, sin_8)
+    sim.reposo(sin_8)
+    assert _tiros(sim)[-1].metidas == [8] and sim.seg.fase == "juego"

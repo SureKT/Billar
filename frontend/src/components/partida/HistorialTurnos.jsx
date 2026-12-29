@@ -6,7 +6,7 @@ import SelectorFaltas from './SelectorFaltas'
 import { api } from '../../api/client'
 import FaltaRapida from './FaltaRapida'
 import PreguntaReasignar from './PreguntaReasignar'
-import { faltasApuntadas, nombresFaltas } from '../../utils/faltas'
+import { bolasCaidas, faltasApuntadas, nombresFaltas } from '../../utils/faltas'
 
 const TEAM_COLOR = {
   1: 'var(--team1)',
@@ -102,7 +102,7 @@ function InsertarTurno({ despuesDe, partida, jugadores, equipo1Jugadores, equipo
 
 function EditorTurno({ turno, faltas, partida, jugadores, equipo1Jugadores, equipo2Jugadores, onGuardar, onCancelar }) {
   const [jugadorId, setJugadorId] = useState(turno.jugador_id)
-  const [bolas, setBolas] = useState([...(turno.bolas_metidas ?? [])])
+  const [bolas, setBolas] = useState(() => bolasCaidas(turno))
   const [faltasIds, setFaltasIds] = useState(() => faltasApuntadas(turno, faltas))
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState(null)

@@ -12,13 +12,17 @@ rasgos de color + mapa de zonas tapadas por brazos/taco/cuerpo). Con eso:
 3. Tras un episodio de movimiento, cuando la mesa lleva ASENTAR_S en reposo y todas las
    bolas del mapa se han vuelto a ver (o pasa ESPERA_MAX_S), se numeran las bolas y se
    compara con el estado anterior → `Evento`.
-4. Fases: preparación (triángulo montado) → juego (desde el saque) → fin (entró la 8)
-   → preparación al montar el siguiente triángulo. En preparación y fin no hay tiros.
+4. Fases: preparación (bolas montadas) → juego (desde el saque) → fin (entró la 8, o la 9
+   en bola 9) → preparación al montar las siguientes. En preparación y fin no hay tiros.
+5. La modalidad la dice el montaje: triángulo de 15 = bola 8, rombo de 9 = bola 9. En bola 9
+   solo se buscan los números 0-9.
 
 Coordenadas de bolas: mesa rectificada (ver mesa.py / bolas.py).
 """
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import cv2
@@ -42,10 +46,12 @@ ESPERA_MAX_S = 8.0        # reposo máximo esperando a ver bolas tapadas antes d
 MOVIDA_PX = 10.0          # desplazamiento entre estados para decir que una bola se ha movido
 VISTAS_RASGOS = 7         # observaciones por bola que se combinan para numerarla
 RETOQUE_PX = 25.0         # la blanca sola movida menos que esto (3 cm): la han rozado o recolocado, no es un tiro
-RECOLOCAR_PX = 120.0      # ídem con bola en mano (15 cm). Un tiro que no toca nada la mueve 450 px o más
+RECOLOCAR_PX = 250.0      # ídem con bola en mano (35 cm; visto hasta 20). Un tiro que no toca nada la mueve 450 px o más
 TRIANGULO_MIN = 12        # bolas pegadas para considerar que hay triángulo montado
+ROMBO_PX = RADIO * 0.6    # lo que puede separarse cada bola de su sitio en el rombo ideal
+SIGUE_MONTADO = 0.7       # parte de las bolas del montaje que, si siguen en su sitio, es que nadie ha sacado
 METIDAS_MAX_SAQUE = 5     # más metidas en un "saque" = ruido al montar el triángulo
-SAQUE_MIN_MOVIDAS = 3     # bolas que debe mover un saque (abrir el triángulo)
+SAQUE_MIN_MOVIDAS = 3     # bolas que debe mover un saque (abrir el montaje)
 METIDAS_MAX_TIRO = 4      # más metidas en un tiro = bolas perdidas de vista, no metidas
 RESUCITAR_MAX = 2         # bolas "metidas" que pueden volver a la vez (más = basura de una mano)
 CONFIRMAR_S = 3.0         # tras cerrar un tiro, reposo extra para confirmarlo con un segundo estado
@@ -134,7 +140,7 @@ class Observador:
 class EstadoMesa:
     t: float
     bolas: dict[int, tuple[float, float]]
-    triangulo: bool = False
+    montaje: str | None = None            # "bola8" (triángulo) | "bola9" (rombo): listas para sacar
     miniatura: np.ndarray | None = None   # mesa rectificada reducida, para depurar
 
     @property
@@ -155,6 +161,12 @@ class Evento:
     saque: bool = False
     forzado: bool = False        # cerrado sin haber vuelto a ver todas las bolas tapadas
     corregidas: list[int] = field(default_factory=list)   # "metidas" que al confirmar seguían en la mesa
+    modalidad: str = "bola8"
+
+    @property
+    def acaba(self) -> bool:
+        """Entra la bola que acaba la partida (la 9 con la blanca vuelve a la mesa)."""
+        return 8 in self.metidas if self.modalidad == "bola8" else 9 in self.metidas and 0 not in self.metidas
 
     @property
     def recorrido_blanca(self) -> float | None:
@@ -233,6 +245,38 @@ def hay_triangulo(posiciones: list[tuple[float, float]]) -> bool:
     return int((dq <= RADIO * 5.5).sum(axis=1).max()) >= TRIANGULO_MIN
 
 
+_ROMBO = np.array([((i - (n - 1) / 2) * 2 * RADIO, (fila - 2) * np.sqrt(3) * RADIO)
+                   for fila, n in enumerate((1, 2, 3, 2, 1)) for i in range(n)])
+
+
+def hay_rombo(posiciones: list[tuple[float, float]]) -> bool:
+    """¿Está montado el rombo de bola 9 (filas 1-2-3-2-1)? Un grupo de nueve bolas pegadas
+    que encajan en él una a una. Un triángulo a medio montar puede tener nueve, pero no con esa
+    forma. Lo que haya fuera del grupo no importa: la blanca, o una mano que parece bolas."""
+    if len(posiciones) < 9:
+        return False
+    from scipy.sparse.csgraph import connected_components
+    p = np.array(posiciones)
+    d = np.hypot(p[:, None, 0] - p[None, :, 0], p[:, None, 1] - p[None, :, 1])
+    n, grupo = connected_components(d <= RADIO * 2.6, directed=False)
+    return any(_es_rombo(p[grupo == g]) for g in range(n) if (grupo == g).sum() == 9)
+
+
+def _es_rombo(q: np.ndarray) -> bool:
+    from scipy.optimize import linear_sum_assignment
+    q = q - q.mean(axis=0)
+    _, _, ejes = np.linalg.svd(q)
+    largo = ejes[0]                       # el rombo es más largo que ancho y simétrico
+    ideal = _ROMBO @ np.array([[-largo[1], largo[0]], largo])
+    dist = np.hypot(q[:, None, 0] - ideal[None, :, 0], q[:, None, 1] - ideal[None, :, 1])
+    return bool(dist[linear_sum_assignment(dist)].max() <= ROMBO_PX)
+
+
+def montaje(posiciones: list[tuple[float, float]]) -> str | None:
+    """Modalidad de las bolas montadas, o None si no hay ningún montaje."""
+    return "bola8" if hay_triangulo(posiciones) else "bola9" if hay_rombo(posiciones) else None
+
+
 def _suelta(b: Bola) -> bool:
     return b.extra.get("grupo", 1) == 1
 
@@ -305,7 +349,7 @@ class SeguidorPartida:
         self.prev: Observacion | None = None
         self.mapa: list[_BolaMapa] = []
         self._candidatas: list[_BolaMapa] = []
-        self._ultima_8: tuple[float, float] | None = None   # dónde estaba la 8 al darla por metida
+        self._ultima_final: tuple[float, float] | None = None   # dónde estaba la 8 (o la 9) al darla por metida
         self._sobrantes: list[tuple[float, float]] = []      # bolas sin número en el último estado
         self._rodaron = False                                # hubo bolas rodando desde el último estado
         self._por_confirmar: Evento | None = None            # último tiro, pendiente de confirmar
@@ -313,7 +357,9 @@ class SeguidorPartida:
         self._t_estado = -1e9
         self.estado: EstadoMesa | None = None       # último estado confirmado
         self.fase = "desconocida"                    # desconocida | preparacion | juego | fin
+        self.modalidad = "bola8"
         self.en_juego: set[int] = set(range(16))
+        self._pedidos: deque[Callable[[], None]] = deque()   # de otro hilo, para la próxima observación
         self._ind_prev = 0
         self._blanca_prev = False
         self._blanca_vista = False                   # la blanca ha estado en la mesa desde el último estado
@@ -328,11 +374,42 @@ class SeguidorPartida:
     def calibrador(self) -> CalibradorMesa:
         return self.observador.calibrador
 
+    @property
+    def todas(self) -> set[int]:
+        """Números con los que se juega."""
+        return set(range(16 if self.modalidad == "bola8" else 10))
+
+    @property
+    def final(self) -> int:
+        """Bola que acaba la partida."""
+        return 8 if self.modalidad == "bola8" else 9
+
+    # -- lo que dice la app (se puede llamar desde otro hilo) ------------------------------
+    def jugar_a(self, modalidad: str) -> None:
+        """Se sigue una partida ya empezada, sin haber visto el montaje."""
+        self._pedidos.append(lambda: self._cambiar_modalidad(modalidad))
+
+    def sigue(self) -> None:
+        """La 9 ha entrado con falta: vuelve a la mesa y se sigue jugando."""
+        self._pedidos.append(self._reabrir)
+
+    def _cambiar_modalidad(self, modalidad: str) -> None:
+        if modalidad != self.modalidad:
+            self.modalidad = modalidad
+            self.en_juego = self.todas
+
+    def _reabrir(self) -> None:
+        if self.fase == "fin":
+            self.fase = "juego"
+            self.en_juego |= {self.final}
+
     def procesar(self, fotograma: np.ndarray, t: float) -> list[Evento]:
         obs = self.observador.procesar(fotograma, t)
         return self.observar(obs) if obs is not None else []
 
     def observar(self, obs: Observacion) -> list[Evento]:
+        while self._pedidos:
+            self._pedidos.popleft()()
         eventos: list[Evento] = []
         if self.prev is None:
             self.prev = obs
@@ -474,9 +551,9 @@ class SeguidorPartida:
         """Números de las bolas del mapa. tanteo=True: con las metidas del tiro pendiente
         también en juego (para ver si vuelven) y sin tocar la memoria de sobrantes."""
         bolas = [m.rasgos() for m in self.mapa if m.faltas == 0 or m.t_vista >= (self._quieto_desde or 0)]
-        previas = self.estado.bolas if self.estado and not self.estado.triangulo else None
+        previas = self.estado.bolas if self.estado and not self.estado.montaje else None
         provisionales = set(self._por_confirmar.metidas) if (tanteo and self._por_confirmar) else set()
-        numeros = (sorted(self.en_juego | provisionales | {0}) if self.fase == "juego" else list(range(16)))
+        numeros = sorted(self.en_juego | provisionales | {0} if self.fase == "juego" else self.todas)
         asignar_numeros(bolas, numeros, previas)
         if self.fase == "juego":
             # Una bola que no se parece a ningún número en juego y sí, claramente, a uno dado
@@ -486,7 +563,7 @@ class SeguidorPartida:
             for b in bolas:
                 if b.extra.get("suelta", 0) < 0.5 or b.numero is not None and coste(b, b.numero) < NO_ENCAJA:
                     continue
-                mejor = min(range(1, 16), key=lambda n: coste(b, n))
+                mejor = min(self.todas - {0}, key=lambda n: coste(b, n))
                 alternativa = min((coste(b, n) for n in numeros if n != 0), default=1e9)
                 if (mejor not in numeros and coste(b, mejor) <= ENCAJA
                         and alternativa - coste(b, mejor) >= ENCAJA):
@@ -497,7 +574,7 @@ class SeguidorPartida:
                     self.en_juego |= vuelven
                 asignar_numeros(bolas, numeros, previas)
         sobran = [b for b in bolas if b.numero is None]
-        if sobran and len(numeros) < 16:
+        if sobran and len(numeros) < len(self.todas):
             # Más bolas que números en juego: o alguna "metida" no lo estaba, o es basura de
             # un instante (brazo, reflejo). Solo se le devuelve un número metido si sigue en
             # el mismo sitio en dos estados seguidos.
@@ -508,7 +585,7 @@ class SeguidorPartida:
                 self._sobrantes = [(b.x, b.y) for b in sobran]
             # Basura junto a una mano sale en racimo; una bola mal dada por metida, sola
             if 0 < len(confirmadas) <= RESUCITAR_MAX:
-                asignar_numeros(bolas, list(range(16)), previas)
+                asignar_numeros(bolas, sorted(self.todas), previas)
         elif not tanteo:
             self._sobrantes = []
         return {b.numero: (b.x, b.y) for b in bolas if b.numero is not None}
@@ -527,28 +604,41 @@ class SeguidorPartida:
             previos = self._resolver(self._estado(obs, tanteo=True), misma_quietud=not rodaron)
         nuevo = self._estado(obs)
         anterior = self.estado
+        if (self.fase == "preparacion" and anterior is not None and anterior.montaje and not nuevo.montaje
+                and self._sin_sacar(anterior, rodaron)):
+            return previos     # al apuntar, una mano o el taco no dejan ver bien el montaje
         self.estado = nuevo
         self._obs_estado = obs
         self._t_estado = obs.t
-        fase_antes = self.fase
+        fase_antes, modalidad_antes = self.fase, self.modalidad
         evs = self._comparar(anterior, nuevo, t_ini, rodaron, forzado, blanca_vista)
-        if nuevo.triangulo and fase_antes == "juego" and self.fase == "preparacion":
+        if nuevo.montaje and (fase_antes == "juego" or modalidad_antes != self.modalidad):
             # Se numeró con las bolas en juego de la partida anterior (a veces solo la
-            # blanca); el triángulo lleva las 16.
+            # blanca) o con las de la otra modalidad; el montaje las lleva todas.
             self.estado = self._estado(obs)
         for e in evs:
             if e.tipo == "tiro":
                 self._por_confirmar = e   # se emite al confirmarlo con el siguiente estado
         return previos + [e for e in evs if e.tipo != "tiro"]
 
+    def _sin_sacar(self, anterior: EstadoMesa, rodaron: bool) -> bool:
+        """¿Están la blanca y casi todo el montaje donde estaban? (Tapada cuenta: el mapa la
+        conserva.) Un saque flojo puede mover pocas bolas, pero la blanca siempre."""
+        def sigue(p: tuple[float, float]) -> bool:
+            return any(np.hypot(m.x - p[0], m.y - p[1]) <= RADIO for m in self.mapa)
+
+        resto = [p for n, p in anterior.bolas.items() if n != 0]
+        blanca = sigue(anterior.bolas[0]) if 0 in anterior.bolas else not rodaron
+        return blanca and sum(map(sigue, resto)) >= SIGUE_MONTADO * len(resto)
+
     def _estado(self, obs: Observacion, tanteo: bool = False) -> EstadoMesa:
         bolas = self._numerar(tanteo)
         mini = None
         if obs.mini is not None:
             mini = cv2.imdecode(np.frombuffer(obs.mini, np.uint8), cv2.IMREAD_COLOR)
-        # Triángulo con todas las bolas del mapa (numeradas o no): al montarlo tras una
-        # partida sin 8 vista, las 15 no caben en los números en juego.
-        return EstadoMesa(t=obs.t, bolas=bolas, triangulo=hay_triangulo([(m.x, m.y) for m in self.mapa]),
+        # Montaje con todas las bolas del mapa (numeradas o no): tras una partida sin 8
+        # vista, las 15 del triángulo no caben en los números en juego.
+        return EstadoMesa(t=obs.t, bolas=bolas, montaje=montaje([(m.x, m.y) for m in self.mapa]),
                           miniatura=mini)
 
     def _resolver(self, conf: EstadoMesa, misma_quietud: bool) -> list[Evento]:
@@ -580,7 +670,7 @@ class SeguidorPartida:
             ev.metidas = [n for n in ev.metidas if n not in vuelven]
             ev.corregidas = sorted(vuelven)
             self.en_juego |= set(vuelven)
-            if 8 in vuelven and self.fase == "fin":
+            if self.final in vuelven and self.fase == "fin":
                 self.fase = "juego"
             if vuelven == [0] and not ev.metidas and not ev.movidas and not ev.saque:
                 return []   # la blanca no se había movido: no hubo tiro
@@ -589,9 +679,8 @@ class SeguidorPartida:
     def _comparar(self, anterior: EstadoMesa | None, nuevo: EstadoMesa, t_ini: float,
                   rodaron: bool, forzado: bool, blanca_vista: bool = True) -> list[Evento]:
         if anterior is None:
-            if nuevo.triangulo:
-                self.fase = "preparacion"
-                self.en_juego = set(range(16))
+            if nuevo.montaje:
+                self._preparar(nuevo.montaje)
             else:
                 self.fase = "juego"
                 self.en_juego = nuevo.numeros | {0}
@@ -601,38 +690,38 @@ class SeguidorPartida:
                          if np.hypot(*np.subtract(nuevo.bolas[n], anterior.bolas[n])) > MOVIDA_PX)
         desaparecidas = sorted(anterior.numeros - nuevo.numeros)
         aparecidas = sorted(nuevo.numeros - anterior.numeros)
-        if not movidas and not desaparecidas and not aparecidas:
+        # Un montaje es noticia aunque no cambie ninguna bola numerada: con la cámara recién
+        # encendida, los números en juego son solo los pocos que había a la vista.
+        if not movidas and not desaparecidas and not aparecidas and not nuevo.montaje:
             return []
 
         def ev(tipo: str, **kw) -> Evento:
             return Evento(tipo, t_ini, nuevo.t, movidas=movidas, aparecidas=aparecidas,
-                          antes=anterior, despues=nuevo, forzado=forzado, **kw)
+                          antes=anterior, despues=nuevo, forzado=forzado, modalidad=self.modalidad, **kw)
 
-        if nuevo.triangulo:
-            if self.fase != "preparacion":
-                self.fase = "preparacion"
-                self.en_juego = set(range(16))
-                return [ev("nueva_partida")]
-            return []
+        if nuevo.montaje:
+            nueva = self.fase != "preparacion"
+            self._preparar(nuevo.montaje)
+            return [ev("nueva_partida")] if nueva else []
         if self.fase == "preparacion":
-            if anterior.triangulo:
-                # Saque: se deshace el triángulo. Metidas = las 16 menos las que quedan.
-                metidas = sorted(set(range(16)) - nuevo.numeros)
-                # Un saque mueve la blanca y abre el triángulo; recolocarlo a mano mueve
-                # dos o tres bolas y tapa otras. Las bolas apiñadas del triángulo a menudo
+            if anterior.montaje:
+                # Saque: se deshace el montaje. Metidas = todas menos las que quedan.
+                metidas = sorted(self.todas - nuevo.numeros)
+                # Un saque mueve la blanca y abre el montaje; recolocarlo a mano mueve
+                # dos o tres bolas y tapa otras. Las bolas apiñadas del montaje a menudo
                 # no se identifican una a una: tras el saque salen como aparecidas.
                 blanca_saque = 0 in movidas or 0 in metidas or 0 in aparecidas
                 abiertas = len([n for n in movidas + aparecidas if n != 0])
                 if (len(metidas) > METIDAS_MAX_SAQUE or not rodaron or not blanca_saque
                         or abiertas < SAQUE_MIN_MOVIDAS):
                     return [ev("preparacion", metidas=metidas)]
-                self.en_juego = (set(range(16)) - set(metidas)) | {0}
-                self.fase = "fin" if 8 in metidas else "juego"
-                self._ultima_8 = anterior.bolas.get(8)
+                self.fase = "juego"
+                self.en_juego = set(self.todas)
+                self._entran(metidas, anterior)
                 return [ev("tiro", metidas=metidas, saque=True)]
             return [ev("preparacion")]
         if self.fase == "juego":
-            if aparecidas == [0] and not movidas and not desaparecidas:
+            if aparecidas and set(aparecidas) <= self._a_mano and not movidas and not desaparecidas:
                 return [ev("colocacion")]   # bola en mano: blanca colocada, aún sin tirar
             blanca = 0 in movidas or 0 in desaparecidas or 0 in aparecidas
             metidas = [n for n in desaparecidas if n in self.en_juego]
@@ -651,16 +740,33 @@ class SeguidorPartida:
                 # Imposible en un tiro: se han perdido de vista. No se dan por metidas;
                 # si de verdad entraron, simplemente no volverán a aparecer.
                 return [ev("dudoso", metidas=metidas)]
-            self.en_juego = (self.en_juego - set(metidas)) | {0}
-            if 8 in metidas:
-                self.fase = "fin"
-                self._ultima_8 = anterior.bolas.get(8)
+            self._entran(metidas, anterior)
             return [ev("tiro", metidas=metidas)]
-        # Fin de partida: se recogen bolas hasta el próximo triángulo. Si la 8 vuelve a
-        # verse donde estaba, no había entrado (estaba tapada o mal vista): sigue la partida.
-        p8, u8 = nuevo.bolas.get(8), self._ultima_8
-        if p8 is not None and u8 is not None and np.hypot(p8[0] - u8[0], p8[1] - u8[1]) <= REANUDAR_PX:
+        # Fin de partida: se recogen bolas hasta el próximo montaje. Si la que la acabó vuelve
+        # a verse donde estaba, no había entrado (estaba tapada o mal vista): sigue la partida.
+        ahora, antes = nuevo.bolas.get(self.final), self._ultima_final
+        if ahora is not None and antes is not None and np.hypot(*np.subtract(ahora, antes)) <= REANUDAR_PX:
             self.fase = "juego"
             self.en_juego = nuevo.numeros | {0}
             return [ev("reanudada")]
         return []
+
+    def _preparar(self, modalidad: str) -> None:
+        self.fase, self.modalidad = "preparacion", modalidad
+        self.en_juego = self.todas
+
+    @property
+    def _a_mano(self) -> set[int]:
+        """Bolas que se colocan a mano con la partida en marcha: la blanca y, en bola 9, la 9
+        metida con falta, que vuelve a la mesa."""
+        return {0} if self.modalidad == "bola8" else {0, 9}
+
+    def _entran(self, metidas: list[int], anterior: EstadoMesa) -> None:
+        self.en_juego = (self.en_juego - set(metidas)) | {0}
+        if self.final not in metidas:
+            return
+        self._ultima_final = anterior.bolas.get(self.final)
+        if self.modalidad == "bola9" and 0 in metidas:
+            self.en_juego |= {9}     # la 9 con la blanca es falta: vuelve a la mesa
+        else:
+            self.fase = "fin"

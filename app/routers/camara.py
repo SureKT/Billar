@@ -60,8 +60,7 @@ def _ajuste(session: Session) -> Camara:
 
 def _se_puede_seguir(partida: Optional[Partida]) -> bool:
     # Sin turnos no se engancha: el peloteo de antes del saque acabaría apuntado
-    return (partida is not None and partida.estado == "en_curso" and partida.modalidad == "bola8"
-            and len(partida.turnos) > 0)
+    return partida is not None and partida.estado == "en_curso" and len(partida.turnos) > 0
 
 
 def _respuesta(ajuste: Camara) -> CamaraResponse:

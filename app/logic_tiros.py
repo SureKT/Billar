@@ -25,7 +25,7 @@ def emparejar(tiros: list[Tiro], turnos: list[Turno], faltas: dict[int, str]) ->
     def pareja(tiro: Tiro, turno: Turno) -> float:
         if tiro.id in fijos or turno.id in con_tiro:
             return -100.0 if fijos.get(tiro.id) == turno.id else 1000.0
-        return 0.0 if sorted(tiro.metidas) == sorted(turno.bolas_metidas) else DISTINTAS
+        return 0.0 if sorted(tiro.metidas) == sorted(turno.bolas_caidas) else DISTINTAS
 
     def suelto(turno: Turno) -> float:
         sin_tiro = not turno.bolas_metidas and any(faltas.get(f) in FALTAS_SIN_TIRO for f in turno.faltas_ids)

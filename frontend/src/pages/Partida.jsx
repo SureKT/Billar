@@ -26,8 +26,7 @@ export default function Partida() {
     },
   })
 
-  // La cámara solo sabe de bola 8
-  const { camara, cambiarAutomatico } = useCamara(partida?.estado === 'en_curso' && partida?.modalidad === 'bola8')
+  const { camara, cambiarAutomatico } = useCamara(partida?.estado === 'en_curso')
   const automatico = !!camara?.emitiendo && camara.automatico && (camara.partida_id === partida?.id || turnos.length === 0)
 
   const [bolas, setBolas]             = useState([])

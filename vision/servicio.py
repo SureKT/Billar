@@ -37,9 +37,11 @@ import numpy as np
 
 import clips
 from analizar_video import ficha
+from banda import HZ as BANDA_HZ, Banda, Seguimiento
+from bolas import detectar_bolas
 from contacto import Contacto, primer_contacto
 from mesa import SALIDA_ALTO, SALIDA_ANCHO, Mesa
-from tiros import OBS_HZ, Evento, SeguidorPartida
+from tiros import MOVIDA_PX, OBS_HZ, Evento, SeguidorPartida
 
 FUENTE = os.environ.get("VISION_FUENTE", "rtsp://127.0.0.1:8554/mesa")
 API = os.environ.get("VISION_API", "http://127.0.0.1:8020/api").rstrip("/")
@@ -49,6 +51,10 @@ GUARDA_S = 45.0          # vídeo reciente que se conserva (jpg en memoria, ~300
                          # a 30 fps qué bola tocó primero la blanca
 CONTACTO_ANTES_S, CONTACTO_DESPUES_S = 0.5, 3.0
 FALTA_OBJETIVO = "No toca objetivo legal"
+FALTA_BANDA = "Falta de banda"
+HILOS_IMAGEN = 4
+CORTE_S = 0.25           # sin fotogramas este tiempo en medio de un tiro, falta un trozo de vídeo
+MOVIDA_MIN_PX = 3.0      # desplazamiento de una bola entre los dos estados que ya es haberla tocado
 LATIDO_S = 2.0
 SIN_SENAL_S = 5.0        # sin fotogramas nuevos este tiempo, la cámara no está emitiendo
 APP_CAIDA_REINTENTOS, APP_CAIDA_ESPERA_S = 10, 3.0
@@ -145,6 +151,7 @@ class Visto:
     """Un tiro de la cámara con lo que se sabe de él."""
     ev: Evento
     contacto: Contacto | None = None
+    banda: Banda | None = None
     clip: Future | None = None        # mp4 codificándose en segundo plano
     antelacion: float = 0.0           # segundos del clip antes de arrancar la blanca
     duracion: float = 0.0
@@ -181,11 +188,14 @@ class Enlace:
         self.cola: list[Visto] = []
         self.vistos = 0           # tiros de esta partida ya tratados
         self.saque_utc: datetime | None = None
+        self.nueve_dentro: float | None = None   # cuándo entró la 9, si fue en el último tiro
 
     def soltar(self) -> None:
         self.partida_id, self.cola, self.saque_utc, self.vistos = None, [], None, 0
+        self.nueve_dentro = None
 
 
+NUEVE_ESPERA_S = 600.0      # la app deja añadir una falta hasta 10 min después de acabar
 CREAR_TARDE_S = 120.0       # margen para crear la partida en la app después de sacar
 SOLO_SAQUE_S = 15 * 60.0    # ídem si aún no se ha tirado nada más que el saque
 
@@ -201,17 +211,74 @@ def mirar_contacto(ev: Evento, tramo: list[tuple[float, np.ndarray]], mesa: Mesa
         return None
     if tramo[0][0] > ev.t_inicio:
         return None
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(HILOS_IMAGEN) as ex:
         fotogramas = list(ex.map(lambda x: mesa.rectificar(cv2.imdecode(x[1], cv2.IMREAD_COLOR)), tramo))
+    return primer_contacto(fotogramas, [t for t, _ in tramo], ev.antes.bolas, _cambian(ev) - {0}, ev.t_inicio)
+
+
+def _cambian(ev: Evento) -> set[int]:
+    """Bolas que han entrado o se han movido, aunque sea un poco. El autoenfoque del móvil hace
+    zoom y desplaza todas las quietas a la vez (hasta 5 px): eso se descuenta."""
     a, d = ev.antes.bolas, ev.despues.bolas
-    cambian = (set(ev.metidas) | {n for n in a if n in d and np.hypot(*np.subtract(a[n], d[n])) > 3}) - {0}
-    return primer_contacto(fotogramas, [t for t, _ in tramo], a, cambian, ev.t_inicio)
+    nums = [n for n in a if n in d]
+    p = np.array([a[n] for n in nums]).reshape(-1, 2)
+    mov = np.array([d[n] for n in nums]).reshape(-1, 2) - p
+    quietas = [i for i in range(len(nums)) if np.hypot(*mov[i]) <= MOVIDA_PX]
+    comun = np.zeros_like(mov)
+    while len(quietas) >= 4:
+        # zoom y desplazamiento: mov = s * p + t, igual para todas
+        A = np.vstack([np.column_stack([p[quietas][:, e], np.full(len(quietas), 1 - e), np.full(len(quietas), e)])
+                       for e in (0, 1)])
+        s, tx, ty = np.linalg.lstsq(A, mov[quietas].T.ravel(), rcond=None)[0]
+        comun = s * p + (tx, ty)
+        resto = np.hypot(*(mov - comun)[quietas].T)
+        if resto.max() <= MOVIDA_MIN_PX:
+            break
+        quietas.pop(int(resto.argmax()))
+    else:
+        comun[:] = 0
+    return set(ev.metidas) | {n for n, r in zip(nums, np.hypot(*(mov - comun).T)) if r > MOVIDA_MIN_PX}
 
 
-def objetivo_ilegal(ev: Evento, c: Contacto | None, grupo: str | None) -> bool:
+def mirar_banda(ev: Evento, c: Contacto | None, tramo: list[tuple[float, np.ndarray]], mesa: Mesa) -> Banda | None:
+    """¿Llegó alguna bola a banda tras el contacto? Solo importa si no entró ninguna. Se deja
+    de mirar en cuanto una se acerca: casi todos los tiros se resuelven en el primer segundo."""
+    if ev.saque or ev.metidas or ev.antes is None or ev.despues is None or not tramo or tramo[0][0] > ev.t_inicio:
+        return None
+    prox = c.t_contacto if c is not None and c.segura and c.t_contacto is not None else ev.t_inicio
+    elegidos, tiempos = [], [prox]
+    for t, jpg in tramo:
+        if t >= prox:
+            elegidos.append(jpg)
+            tiempos.append(t)
+            prox = max(prox + 1 / BANDA_HZ, t + 0.5 / BANDA_HZ)
+    if len(elegidos) < 2 or np.diff(tiempos).max() > CORTE_S:
+        return Banda(None)      # señal cortada: no se sabe qué pasó mientras tanto
+
+    def bolas(jpg: np.ndarray) -> list[tuple[float, float]]:
+        img = mesa.rectificar(cv2.imdecode(jpg, cv2.IMREAD_COLOR))
+        return [(b.x, b.y) for b in detectar_bolas(img)]
+
+    seg = Seguimiento()
+    with ThreadPoolExecutor(HILOS_IMAGEN) as ex:
+        for k in range(0, len(elegidos), 2 * HILOS_IMAGEN):
+            for vistas in ex.map(bolas, elegidos[k:k + 2 * HILOS_IMAGEN]):
+                seg.nuevo(vistas)
+            if seg.llega_alguna():
+                break
+    a, d = ev.antes.bolas, ev.despues.bolas
+    return seg.juzgar(a, {n: d[n] for n in _cambian(ev) | {0} if n in d})
+
+
+def objetivo_ilegal(ev: Evento, c: Contacto | None, grupo: str | None, objetivo: int | None = None) -> bool:
     """¿Es seguro que la blanca no tocó primero una bola legal? Legal: mesa abierta,
-    cualquiera menos la 8; con grupo, una propia, o la 8 si ya no quedan."""
-    if c is None or not c.segura or 8 in ev.metidas:
+    cualquiera menos la 8; con grupo, una propia, o la 8 si ya no quedan. En bola 9, la más
+    baja: tienen que coincidir la mesa que se ve y la app (`objetivo`)."""
+    if c is None or not c.segura:
+        return False
+    if ev.modalidad == "bola9":
+        return c.primera is None or c.primera not in {objetivo, min(ev.antes.numeros - {0}, default=objetivo)}
+    if 8 in ev.metidas:
         return False
     if c.primera is None:
         return True
@@ -244,7 +311,7 @@ def registrar(v: Visto, enlace: Enlace) -> dict:
     if enlace.partida_id is None and enlace.saque_utc is not None:
         enlace.cola.append(v)
         hecho = enlazar(enlace)
-        if 8 in ev.metidas and enlace.partida_id is None:
+        if ev.acaba and enlace.partida_id is None:
             enlace.soltar()   # partida jugada sin la app: sus tiros no son de la siguiente
         return hecho
     p = partida_en_curso()
@@ -260,9 +327,9 @@ def enlazar(enlace: Enlace) -> dict:
     p = partida_en_curso()
     if p is None:
         return {"accion": "en cola", "motivo": "no hay partida en curso"}
-    if p.get("modalidad", "bola8") != "bola8":
-        enlace.soltar()
-        return {"accion": "ninguna", "motivo": f"la partida {p['id']} no es de bola 8"}
+    if p["modalidad"] != enlace.cola[0].ev.modalidad:
+        # Se puede estar a tiempo de crear la buena: se espera como si no hubiera ninguna
+        return {"accion": "en cola", "motivo": f"la partida {p['id']} es de {p['modalidad']} y no se ha montado así"}
     tras_saque = (datetime.fromisoformat(p["fecha"]) - enlace.saque_utc).total_seconds()
     if tras_saque > (SOLO_SAQUE_S if len(enlace.cola) == 1 else CREAR_TARDE_S):
         enlace.soltar()
@@ -290,21 +357,57 @@ def enlazar(enlace: Enlace) -> dict:
     return hechos[0] if len(hechos) == 1 else {"accion": "enlazada", "partida": enlace.partida_id, "turnos": hechos}
 
 
-def seguir(enlace: Enlace) -> None:
-    """Engancha con la partida ya empezada que se ha pedido en la app, desde este momento."""
+def seguir(enlace: Enlace) -> str | None:
+    """Engancha con la partida ya empezada que se ha pedido en la app, desde este momento.
+    Devuelve a qué se juega, o None si no hay nada que enganchar."""
     p = partida_en_curso()
     if p is None or p["id"] != enlace.mando.seguir or p["id"] == enlace.partida_id:
-        return
+        return None
     for v in enlace.cola:      # vistos sin saber de qué partida eran, y ya apuntados a mano
         guardar_tiro(p["id"], v)
     enlace.soltar()
     enlace.partida_id = p["id"]
     enlace.vistos = len(_api("GET", f"/partidas/{p['id']}/turnos"))
     log.info("siguiendo la partida %s, pedido en la app", p["id"])
+    return p["modalidad"]
+
+
+def vuelve_la_nueve(enlace: Enlace) -> bool:
+    """Tras meter la 9: ¿sigue la partida, con el tiro ya apuntado? Entonces hubo falta (la
+    vea la cámara o la añada alguien después) y la 9 vuelve a la mesa."""
+    if enlace.nueve_dentro is None or enlace.partida_id is None:
+        return False
+    if time.monotonic() - enlace.nueve_dentro > NUEVE_ESPERA_S:
+        enlace.nueve_dentro = None
+        return False
+    try:
+        if _api("GET", f"/partidas/{enlace.partida_id}")["estado"] != "en_curso":
+            return False
+        if len(_api("GET", f"/partidas/{enlace.partida_id}/turnos")) < enlace.vistos:
+            return False     # se apunta a mano y aún no lo han hecho
+    except urllib.error.HTTPError:
+        enlace.nueve_dentro = None      # la han borrado
+        return False
+    enlace.nueve_dentro = None
+    return True
+
+
+def _faltas_vistas(p: dict, v: Visto, jugador: int) -> list[int]:
+    """Faltas seguras que ha visto la cámara. Si no toca bola legal, la banda da igual."""
+    objetivo = None
+    if v.ev.modalidad == "bola9" and v.contacto is not None:
+        objetivo = _api("GET", f"/partidas/{p['id']}/estado")["bola_objetivo"]
+    if objetivo_ilegal(v.ev, v.contacto, _grupo(p, jugador), objetivo):
+        falta = _falta_id(FALTA_OBJETIVO)
+    elif v.banda is not None and v.banda.llega is False:
+        falta = _falta_id(FALTA_BANDA)
+    else:
+        return []
+    return [falta] if falta else []
 
 
 def _anotar(p: dict, v: Visto, enlace: Enlace) -> dict:
-    ev, contacto = v.ev, v.contacto
+    ev = v.ev
     if p.get("bola_en_mano") and ev.recolocada:
         return {"accion": "ninguna", "motivo": "bola en mano: están colocando la blanca"}
     jugador = p["siguiente_jugador_id"]
@@ -316,12 +419,13 @@ def _anotar(p: dict, v: Visto, enlace: Enlace) -> dict:
         if len(turnos) > enlace.vistos:
             jugador = sorted(turnos, key=lambda t: t["numero"])[enlace.vistos]["jugador_id"]
     enlace.vistos += 1
-    falta = _falta_id(FALTA_OBJETIVO) if objetivo_ilegal(ev, contacto, _grupo(p, jugador)) else None
+    enlace.nueve_dentro = time.monotonic() if ev.modalidad == "bola9" and 9 in ev.metidas else None
+    faltas = _faltas_vistas(p, v, jugador)
     datos = {
         "jugador_id": jugador,
         "bolas_metidas": ev.metidas,
-        "falta_id": falta,
-        "falta_ids": [falta] if falta else [],
+        "falta_id": faltas[0] if faltas else None,
+        "falta_ids": faltas,
         "bola_en_mano": bool(p.get("bola_en_mano")),
         "camara": True,     # la app avisa en los móviles
     }
@@ -384,9 +488,9 @@ class Registrador(threading.Thread):
     """Trata los eventos en orden y en su propio hilo: mirar el contacto (~1-3 s) y hablar
     con la app no pueden parar el seguimiento de la mesa."""
 
-    def __init__(self, lector: LectorUltimo):
+    def __init__(self, lector: LectorUltimo, seguidor: SeguidorPartida):
         super().__init__(daemon=True)
-        self.lector = lector
+        self.lector, self.seguidor = lector, seguidor
         self.enlace = Enlace()
         self.cola: queue.Queue = queue.Queue()
 
@@ -430,8 +534,9 @@ class Registrador(threading.Thread):
     def _sondear(self) -> None:
         """Con la mesa parada: ¿hay que seguir otra partida?, ¿existe ya la del saque visto?"""
         try:
-            if self.enlace.mando.seguir is not None:
-                seguir(self.enlace)
+            self._seguir()
+            if vuelve_la_nueve(self.enlace):
+                self.seguidor.sigue()
             if not self.enlace.cola:
                 return
             hecho = enlazar(self.enlace)
@@ -440,8 +545,13 @@ class Registrador(threading.Thread):
         except (urllib.error.URLError, TimeoutError, ValueError) as e:
             log.warning("app no disponible: %s", e)
 
-    def _visto(self, ev: Evento, contacto: Contacto | None, tramo: list, mesa: Mesa | None) -> Visto:
-        v = Visto(ev, contacto)
+    def _seguir(self) -> None:
+        if self.enlace.mando.seguir is not None and (modalidad := seguir(self.enlace)):
+            self.seguidor.jugar_a(modalidad)
+
+    def _visto(self, ev: Evento, contacto: Contacto | None, banda: Banda | None, tramo: list,
+               mesa: Mesa | None) -> Visto:
+        v = Visto(ev, contacto, banda)
         de_partida = ev.saque or self.enlace.partida_id is not None or self.enlace.saque_utc is not None
         if len(tramo) > 1 and mesa is not None and de_partida:   # el peloteo no se guarda
             v.antelacion, v.duracion = ev.t_inicio - tramo[0][0], tramo[-1][0] - tramo[0][0]
@@ -453,23 +563,26 @@ class Registrador(threading.Thread):
         info = {"cuando": sello, "inicio": f"{_utc(ev.t_inicio):%H:%M:%S}",
                 "fin": f"{_utc(ev.t_fin):%H:%M:%S}", "tipo": ev.tipo, "metidas": ev.metidas,
                 "movidas": sorted(ev.movidas), "aparecidas": ev.aparecidas,
-                "saque": ev.saque, "forzado": ev.forzado, "fase": fase}
+                "modalidad": ev.modalidad, "saque": ev.saque, "forzado": ev.forzado, "fase": fase}
         if ev.tipo == "nueva_partida":
             self.enlace.soltar()
         if ev.tipo == "tiro":
-            contacto = None
+            contacto = banda = None
             cerca = [x for x in tramo if ev.t_inicio - CONTACTO_ANTES_S <= x[0] <= ev.t_inicio + CONTACTO_DESPUES_S]
             try:
-                contacto = mirar_contacto(ev, cerca, mesa) if mesa is not None else None
-            except Exception:   # sin contacto el tiro se registra igual, solo sin esa falta
-                log.exception("no se pudo mirar el contacto")
+                if mesa is not None:
+                    contacto = mirar_contacto(ev, cerca, mesa)
+                    banda = mirar_banda(ev, contacto, tramo, mesa)
+            except Exception:   # el tiro se registra igual, solo sin esas faltas
+                log.exception("no se pudo mirar el contacto o la banda")
             if contacto is not None:
                 info["toca"] = {"primera": contacto.primera, "segura": bool(contacto.segura)}
+            if banda is not None:
+                info["banda"] = {"llega": banda.llega, "cerca": banda.cerca}
             try:
                 self.latido()     # el interruptor puede haber cambiado hace un instante
-                if self.enlace.mando.seguir is not None:
-                    seguir(self.enlace)
-                info["app"] = registrar(self._visto(ev, contacto, tramo, mesa), self.enlace)
+                self._seguir()
+                info["app"] = registrar(self._visto(ev, contacto, banda, tramo, mesa), self.enlace)
             except (urllib.error.URLError, TimeoutError, ValueError) as e:
                 info["app"] = {"accion": "error", "detalle": str(e)}
         log.info("evento %s", json.dumps(info, ensure_ascii=False))
@@ -488,7 +601,7 @@ def main() -> None:
     log.info("fuente %s · api %s", FUENTE, API)
     lector = LectorUltimo(FUENTE)
     seg = SeguidorPartida(guardar_miniaturas=True)
-    registrador = Registrador(lector)
+    registrador = Registrador(lector, seg)
     registrador.start()
     threading.Thread(target=registrador.latir, daemon=True).start()
     periodo = 1.0 / OBS_HZ

@@ -94,3 +94,17 @@ def test_apuntar_la_bola_que_faltaba_hace_legal_la_8(client, partida, falta):
     r = editar(client, pid, casi["id"], bolas_metidas=[1, 2, 3, 4, 5, 6, 7], falta_ids=[])
     assert r["ganador_equipo"] == 1
     assert client.get(f"/api/partidas/{pid}/turnos").json()[-1]["falta_id"] is None
+
+
+def test_poner_y_quitar_la_falta_al_meter_la_9(client, falta):
+    """Con falta la 9 vuelve a la mesa y se sigue jugando; sin ella, gana."""
+    a, b = (client.post("/api/jugadores", json={"nombre": n}).json()["id"] for n in ("Eva", "Leo"))
+    pid = client.post("/api/partidas", json={
+        "modalidad": "bola9", "equipo1": {"jugador_ids": [a]}, "equipo2": {"jugador_ids": [b]},
+        "primer_jugador_id": a}).json()["id"]
+    t = turno(client, pid, a, bolas=[3, 9])
+    assert t["ganador_equipo"] == 1
+    r = editar(client, pid, t["id"], bolas_metidas=[3, 9], falta_ids=[falta["Doble golpe"]])
+    assert r["es_respot"] and r["bolas_metidas"] == [3] and not r["partida_finalizada"]
+    r = editar(client, pid, t["id"], bolas_metidas=[3, 9], falta_ids=[])
+    assert not r["es_respot"] and r["bolas_metidas"] == [3, 9] and r["ganador_equipo"] == 1

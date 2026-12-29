@@ -52,6 +52,14 @@ def test_tiro_con_bolas_distintas_sigue_en_su_turno():
     assert emparejar(_tiros([], [9], [5]), _turnos(([],), ([1],), ([5],)), FALTAS) == {100: 1, 101: 2, 102: 3}
 
 
+def test_la_9_que_vuelve_a_la_mesa_tambien_cayo():
+    turnos = _turnos(([0],), ([3],))
+    turnos[0].es_respot = True      # la cámara vio entrar la 0 y la 9; el turno solo guarda la 0
+    tiros = _tiros([0, 9], [3])
+    assert emparejar(tiros, turnos, FALTAS) == {100: 1, 101: 2}
+    assert turnos[0].bolas_caidas == [0, 9]
+
+
 def test_el_enlace_de_la_camara_manda():
     tiros = _tiros([], [], enlaces={0: 2})
     assert emparejar(tiros, _turnos(([],), ([],)), FALTAS) == {100: 2}

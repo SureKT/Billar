@@ -432,6 +432,7 @@ def editar_turno(
     if datos.jugador_id is not None:
         turno.jugador_id = datos.jugador_id
     turno.bolas_metidas = datos.bolas_metidas
+    turno.es_respot = False     # lo vuelve a decidir el replay
     _poner_faltas(session, partida, turno, _todas(datos))
 
     # Resetear partida al estado inicial y hacer replay completo

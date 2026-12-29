@@ -7,6 +7,12 @@ export function nombresFaltas(turno, faltas) {
   return [...ids].map(id => faltas.find(f => f.id === id)?.nombre ?? 'Falta')
 }
 
+// Bolas que cayeron en un turno. La 9 metida con falta vuelve a la mesa y el turno no la guarda,
+// pero al corregirlo hay que mandarla: si se quita la falta, esa 9 gana la partida.
+export function bolasCaidas(turno) {
+  return [...(turno?.bolas_metidas ?? []), ...(turno?.es_respot ? [9] : [])]
+}
+
 // Faltas de un turno que puso una persona (o la cámara); las automáticas se vuelven a deducir al guardar
 export function faltasApuntadas(turno, faltas) {
   const auto = (faltas ?? []).filter(f => FALTAS_AUTO.includes(f.nombre)).map(f => f.id)

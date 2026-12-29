@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChipFalta } from './SelectorFaltas'
-import { FALTAS_AUTO, faltasApuntadas } from '../../utils/faltas'
+import { FALTAS_AUTO, bolasCaidas, faltasApuntadas } from '../../utils/faltas'
 
 // Faltas que la cámara no ve, en el último turno: un toque la pone (o la quita) y guarda.
 export default function FaltaRapida({ turno, faltas, modalidad, onGuardar }) {
@@ -16,7 +16,7 @@ export default function FaltaRapida({ turno, faltas, modalidad, onGuardar }) {
     setGuardando(true); setError(null)
     try {
       await onGuardar(turno.id, {
-        bolas_metidas: turno.bolas_metidas,
+        bolas_metidas: bolasCaidas(turno),
         falta_ids: apuntadas.includes(id) ? apuntadas.filter(x => x !== id) : [...apuntadas, id],
       })
     } catch (e) {
