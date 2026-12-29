@@ -29,6 +29,7 @@ CORR_VUELTA = 0.85       # la misma bola en su sitio (otra que pasa por allí da
 SALIDA_MAX_S = 1.0       # la blanca arranca como mucho esto después del inicio del tiro
 VEL_MAX_PX = 260         # px por fotograma a 30 fps (~11 m/s), un saque muy fuerte
 ROCE_PX = 4.0
+ALCANCE_PX = RADIO * 2 * 1.4   # a esta distancia o menos, la blanca pudo tocar la bola
 EMPATE_FOT = 1               # fotogramas de diferencia que se consideran empate
 
 
@@ -110,8 +111,8 @@ def primer_contacto(fotogramas: list[np.ndarray], tiempos: list[float],
     orden = sorted((i, n) for n in refs if n != 0 and (i := salida(n)) is not None)
     c = Contacto(None, t_salida=tiempos[i0], orden=[(n, round(tiempos[i] - tiempos[i0], 2)) for i, n in orden])
     pista = _seguir_blanca(fotogramas, antes[0], i0, orden[-1][0] + 2 if orden else len(fotogramas))
-    posibles = [(i, n, _llega(pista, antes[n], i)) for i, n in orden]
-    posibles = [(i, n, d) for i, n, d in posibles if d is None or d <= RADIO * 2 * 1.4]
+    todas = [(i, n, _llega(pista, antes[n], i)) for i, n in orden]
+    posibles = [(i, n, d) for i, n, d in todas if d is None or d <= ALCANCE_PX]
     if not posibles:
         # Si algo se movió sin la blanca cerca, no se sabe. Y si no se movió nada, solo es
         # seguro que no tocó nada si no pasó rozando ninguna bola.
@@ -124,7 +125,8 @@ def primer_contacto(fotogramas: list[np.ndarray], tiempos: list[float],
     empatadas = [n for i, n, _ in posibles if i - i1 <= EMPATE_FOT]
     if len(empatadas) > 1:
         c.primera, c.segura = _por_geometria(pista, antes, empatadas, i1)
-    if _roza(pista, antes, cambian, i1):
+    # Una bola que se movió antes y se descartó por lejos deja en duda cuál fue la primera
+    if _roza(pista, antes, cambian, i1) or any(i < i1 for i, _, d in todas if d is not None and d > ALCANCE_PX):
         c.segura = False
     return c
 
@@ -183,16 +185,19 @@ def _llega(pista: dict[int, np.ndarray], bola: tuple[float, float], i: int) -> f
     que sale emborronada) pero le daba tiempo a llegar."""
     b = np.array(bola, float)
     ultimo = max(k for k in pista if k < i)
-    if ultimo < i - 1 and i not in pista:
-        a_recorrer = float(np.hypot(*(b - pista[ultimo]))) - 2 * RADIO
-        if a_recorrer <= VEL_MAX_PX * (i - ultimo + 1):
-            return None
     ks = [k for k in pista if i - 5 <= k <= i] or [ultimo]
     tramo = [pista[k] for k in sorted(ks)]
     if len(tramo) >= 2:   # prolongar un fotograma: el choque cae entre dos imágenes
         tramo.append(tramo[-1] + (tramo[-1] - tramo[-2]) * (1 + i - max(ks)))
     d = float(np.hypot(*(tramo[0] - b)))
-    return min([d] + [_dist_tramo(a, z, b) for a, z in zip(tramo, tramo[1:])])
+    d = min([d] + [_dist_tramo(a, z, b) for a, z in zip(tramo, tramo[1:])])
+    if ultimo < i - 1 and (i not in pista or d > ALCANCE_PX):
+        # Aunque se la vea en i: puede ser ya rebotada, y la recta entre los dos puntos no
+        # pasa por donde chocó.
+        a_recorrer = float(np.hypot(*(b - pista[ultimo]))) - 2 * RADIO
+        if a_recorrer <= VEL_MAX_PX * (i - ultimo + 1):
+            return None
+    return d
 
 
 def _blanca_en(img: np.ndarray, cerca: tuple[float, float], radio: float) -> tuple[float, float] | None:

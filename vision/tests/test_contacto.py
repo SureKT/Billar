@@ -80,3 +80,24 @@ def test_dos_a_la_vez_es_dudoso():
     fot, t = tiro(antes, [(0, 15, (0, -30), 12), (3, 27, (-10, -20), 9), (9, 27, (10, -20), 9)])
     c = primer_contacto(fot, t, antes, {3, 9}, t_inicio=0.4)
     assert not c.segura
+
+
+def test_choque_con_la_blanca_emborronada():
+    """Partida 107, turno 18: la blanca sale emborronada, da a la 12 y solo se la vuelve a ver
+    ya rebotada; luego toca la 3. La primera es la 12."""
+    antes = {0: (317, 1347), 12: (655, 1292), 3: (566, 642)}
+    fot, tiempos = [], []
+    for i in range(75):
+        pos = dict(antes)
+        k = i - 15
+        if 0 <= k < 4:
+            del pos[0]                       # emborronada: no se la reconoce
+        elif k >= 4:
+            pos[0] = (640 - 4 * min(k - 4, 18), 1190 - 27 * min(k - 4, 18))
+            pos[12] = (655 - 12 * min(k - 3, 20), 1292 + 2 * min(k - 3, 20))
+        if k >= 22:
+            pos[3] = (566 - 6 * (k - 21), 642 - 8 * (k - 21))
+        fot.append(dibujar(pos))
+        tiempos.append(i / FPS)
+    c = primer_contacto(fot, tiempos, antes, {0, 3, 12}, tiempos[15])
+    assert c.primera == 12

@@ -90,6 +90,12 @@ copia de la app, con la cámara apuntando, 103-105 salen idénticas (jugadores, 
 Los turnos se registran 4-9 s después de pararse las bolas. Consumo con el stream activo:
 ~1,8 núcleos y ~1,2 GB (45 s de vídeo en memoria para mirar el contacto).
 
+**Lecciones de las primeras partidas en directo (107 y 108, de noche)**: la compresión del vídeo
+borra a ratos el color de lo muy oscuro y la 12 se ve granate, como la 15; si el color no decide,
+la más oscura de las dos es la 12 (`_desempatar_oscuras`). Una blanca muy rápida sale emborronada y
+no se la ve hasta que ya ha rebotado: un choque en ese hueco cuenta igual, y si se descarta una bola
+que se movió antes, la primera tocada queda como dudosa y no se marca falta.
+
 **Una sola pasada por una grabación engaña**: el resultado depende de qué 5 fotogramas por segundo
 caigan. Con muestreos distintos, dos tiros de esas partidas salían mal 1 de cada 5 veces (un turno
 de más), casi siempre con bola en mano. Corregido el 28-12; ahora 24 muestreos × 4 partidas = 96 de 96

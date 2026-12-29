@@ -511,6 +511,27 @@ PRIOR_QUIETA = 15.0  # rebaja de coste si la bola sigue donde estaba ese número
 DIST_QUIETA = 12.0   # px
 
 
+# La compresión del vídeo borra a ratos el color de lo muy oscuro: la morada se ve parda,
+# igual que la granate, pero conserva el brillo. Entre las dos del mismo tipo en la misma
+# imagen, la morada es siempre la más oscura (56 de 56 parejas medidas, 7-44 de diferencia).
+PAREJAS_OSCURAS = ((4, 7), (12, 15))
+DUDA_COLOR = 8.0          # si cambiarlas entre sí cuesta menos que esto, el color no decide
+BRILLO_PAREJA = 6.0
+
+
+def _desempatar_oscuras(bolas: list[Bola]) -> None:
+    por_numero = {b.numero: b for b in bolas if b.numero is not None}
+    for morada, granate in PAREJAS_OSCURAS:
+        m, g = por_numero.get(morada), por_numero.get(granate)
+        if m is None or g is None or m.brillo - g.brillo < BRILLO_PAREJA:
+            continue
+        cambio = coste(m, granate) + coste(g, morada) - coste(m, morada) - coste(g, granate)
+        if cambio < DUDA_COLOR:
+            for b, n in ((m, granate), (g, morada)):
+                b.numero, b.tipo, b.color = n, tipo_de(n), color_de(n)
+                b.extra["coste"] = round(coste(b, n), 2)
+
+
 def asignar_numeros(bolas: list[Bola], en_juego: list[int] | None = None,
                     previas: dict[int, tuple[float, float]] | None = None) -> None:
     """Asigna a cada bola un número distinto (asignación húngara de coste mínimo).
@@ -539,6 +560,7 @@ def asignar_numeros(bolas: list[Bola], en_juego: list[int] | None = None,
         n = numeros[c]
         bolas[f].numero, bolas[f].tipo, bolas[f].color = n, tipo_de(n), color_de(n)
         bolas[f].extra["coste"] = round(float(M[f, c]), 2)
+    _desempatar_oscuras(bolas)
 
 
 def analizar(mesa_img: np.ndarray, en_juego: list[int] | None = None,

@@ -97,3 +97,27 @@ def test_rayada_con_el_casquete_hacia_la_camara():
     assert b.numero == 14
     asignar_numeros([b], [0, 13, 14])     # aunque la blanca no esté en la mesa
     assert b.numero == 14
+
+
+def _granate(x, brillo, crema):
+    """Rayada oscura cuyo color dice granate (medidas de la partida 107)."""
+    b = Bola(x=x, y=700.0)
+    b.tono, b.brillo, b.blanco, b.negro = 5.0, brillo, 0.5, 0.0
+    b.extra = {"fuerte": 0.4, "crema": crema}
+    return b
+
+
+def test_la_12_sin_color_se_distingue_de_la_15_por_el_brillo():
+    """La compresión deja parda la morada: la más oscura de las dos es la 12, también si
+    antes se había numerado al revés."""
+    for previas in (None, {15: (143.0, 700.0), 12: (68.0, 700.0)}):
+        doce, quince = _granate(143, 48, 0.61), _granate(68, 67, 0.36)
+        asignar_numeros([doce, quince], [0, 12, 15], previas)
+        assert (doce.numero, quince.numero) == (12, 15)
+
+
+def test_el_brillo_no_manda_si_el_color_esta_claro():
+    morada, granate = _granate(143, 75, 0.3), _granate(68, 60, 0.3)
+    morada.tono = 144.0
+    asignar_numeros([morada, granate], [0, 12, 15])
+    assert (morada.numero, granate.numero) == (12, 15)
