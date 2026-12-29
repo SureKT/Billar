@@ -487,7 +487,7 @@ export default function Logros() {
             Calculando…
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', alignItems: 'start' }}>
+          <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', alignItems: 'start' }}>
             {sortedGlobal.map(logro => <LogroGlobalRow key={logro.id} logro={logro} />)}
           </div>
         )
@@ -501,7 +501,7 @@ export default function Logros() {
             Cargando…
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', alignItems: 'start' }}>
+          <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', alignItems: 'start' }}>
             {sortedLogros.map(logro => <LogroRow key={logro.id} logro={logro} porcentaje={rarityMap[logro.id]} />)}
           </div>
         )

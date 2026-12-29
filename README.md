@@ -283,7 +283,7 @@ billar/
 
 ## UX / Navegación
 
-- **Nav compacto en scroll:** al bajar 60 px el menú inferior reduce altura y oculta las etiquetas de texto con transición suave; se restaura al subir a 20 px
+- **Barra de navegación inferior:** fija, con icono y texto, al alcance del pulgar; respeta la zona de gestos del móvil
 - **Filtros sticky:** en Partidas, Estadísticas y Jugadores los controles de filtro/orden quedan fijos bajo el nav al hacer scroll
 - Abreviaciones W/L (wins/losses) consistentes en toda la app
 - Modo oscuro nativo

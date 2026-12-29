@@ -160,7 +160,7 @@ export default function Inicio() {
   const hayFiltroActivo = filtroEstado !== 'todas'
 
   // Móvil: cards verticales. Desktop: filas horizontales densas (1 col).
-  const gridCards = { display: 'grid', gap: 8, gridTemplateColumns: '1fr' }
+  const gridCards = { display: 'grid', gap: 8, gridTemplateColumns: 'minmax(0, 1fr)' }
 
   // ── Bloques (única fuente — móvil y desktop los disponen distinto) ──
 

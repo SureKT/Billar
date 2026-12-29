@@ -12,7 +12,8 @@
   --text-dim: #6b7280;
   --radius: 12px;
   --gap: 12px;
-  --nav-height: 62px; /* updated dynamically by Nav.jsx on scroll */
+  --nav-height: env(safe-area-inset-top, 0px); /* tope de los sticky: nada arriba salvo la barra de estado */
+  --nav-bottom: 56px; /* alto de la barra inferior de móvil; lo mide Nav.jsx (0 en desktop) */
   /* Colores de equipo */
   --team1: #3b82f6;
   --team2: #e94560;
@@ -28,9 +29,24 @@ html, body {
   overscroll-behavior: none;
 }
 
+/* Lo enfocado con teclado no queda tapado por la barra inferior */
+html { scroll-padding-bottom: var(--nav-bottom); }
+
+/* iOS instalada: la web pasa por debajo de la barra de estado; esto la mantiene legible */
+body::before {
+  content: '';
+  position: fixed; top: 0; left: 0; right: 0; z-index: 101;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg);
+}
+
 #root {
   max-width: 480px;
   margin: 0 auto;
+  padding-top: env(safe-area-inset-top, 0px);
+  /* Algo más ancho que la pantalla agrandaría la página y sacaría de la vista la barra
+     inferior. clip y no hidden: hidden rompe los sticky */
+  overflow-x: clip;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;

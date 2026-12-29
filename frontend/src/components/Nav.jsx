@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 
@@ -19,8 +19,9 @@ export default function Nav() {
 // ── Desktop: sidebar lateral fijo ──────────────────────────────────────────────
 function NavSidebar() {
   useEffect(() => {
-    // Sin barra superior: los sticky de las páginas (top: var(--nav-height)) parten de 0
+    // La sidebar va al lado: nada que esquivar arriba ni abajo
     document.documentElement.style.setProperty('--nav-height', '0px')
+    document.documentElement.style.setProperty('--nav-bottom', '0px')
   }, [])
 
   const linkStyle = (isActive, destacado) => ({
@@ -67,103 +68,49 @@ function NavSidebar() {
   )
 }
 
-// ── Móvil: nav horizontal sticky con compactación al scroll ────────────────────
+// ── Móvil: barra inferior, al alcance del pulgar ───────────────────────────────
+// Altura constante: cada destino está siempre en el mismo sitio.
 function NavMovil() {
-  const [compact, setCompact] = useState(false)
   const navRef = useRef(null)
 
-  // Los sticky de las páginas (top: var(--nav-height)) van pegados a su borde: se mide, que
-  // cambia al compactarse y a mano se quedaba 9 px corto
+  // Lo que flota abajo (avisos, deshacer) se apoya en --nav-bottom: se mide porque incluye
+  // la zona de gestos del móvil
   useEffect(() => {
+    document.documentElement.style.removeProperty('--nav-height')
     const medir = new ResizeObserver(() =>
-      document.documentElement.style.setProperty('--nav-height', `${navRef.current?.offsetHeight ?? 0}px`))
+      document.documentElement.style.setProperty('--nav-bottom', `${navRef.current?.offsetHeight ?? 0}px`))
     medir.observe(navRef.current)
     return () => medir.disconnect()
   }, [])
 
-  useEffect(() => {
-    const onScroll = () => {
-      const y = window.scrollY
-      if (y > 60) setCompact(true)
-      else if (y < 20) setCompact(false)
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-
-  const linkBase = (isActive) => ({
-    padding: compact ? '7px 0' : '12px 0 10px',
-    flex: 1,
-    textAlign: 'center',
-    fontWeight: 600,
-    color: isActive ? 'var(--accent)' : 'var(--text-dim)',
-    borderBottom: isActive ? '2px solid var(--accent)' : '2px solid transparent',
-    transition: 'color .15s, border-color .15s, padding .18s ease',
-    letterSpacing: '.02em',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 2,
-  })
-
-  const textStyle = {
-    fontSize: '13px',
-    lineHeight: '13px',
-    paddingBottom: '4px',          // room for descenders (g, j, y…)
-    maxHeight: compact ? 0 : '18px',
-    opacity: compact ? 0 : 1,
-    overflow: 'hidden',
-    transition: 'max-height .18s ease, opacity .15s ease',
-    whiteSpace: 'nowrap',
-  }
-
-  const iconStyle = (size = '16px') => ({
-    height: 20,
-    display: 'flex',
-    alignItems: 'center',
-    fontSize: size,
-    flexShrink: 0,
+  const linkStyle = (isActive, destacado) => ({
+    flex: 1, minWidth: 0,
+    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
+    padding: '7px 0 8px',
+    fontSize: 11, lineHeight: '14px', fontWeight: 600, whiteSpace: 'nowrap',
+    color: isActive ? 'var(--accent)' : destacado ? 'var(--text)' : 'var(--text-dim)',
+    background: destacado ? 'rgba(6,182,212,.07)' : 'transparent',
+    borderTop: `2px solid ${isActive ? 'var(--accent)' : 'transparent'}`,
+    transition: 'color .15s, border-color .15s',
   })
 
   return (
     <nav ref={navRef} style={{
+      order: 1,                      // detrás de <main>: ocupa su sitio al final de la página
+      position: 'sticky', bottom: 0, zIndex: 100,
       display: 'flex',
-      background: 'var(--surface)',
-      borderBottom: '1px solid var(--border)',
-      position: 'sticky',
-      top: 0,
-      zIndex: 100,
-      transition: 'padding .3s ease',
+      background: 'var(--surface)', borderTop: '1px solid var(--border)',
+      paddingBottom: 'env(safe-area-inset-bottom, 0px)',
     }}>
-      <NavLink to="/" end style={({ isActive }) => linkBase(isActive)}>
-        <span style={iconStyle('18px')}>🎱</span>
-        <span style={textStyle}>Partidas</span>
-      </NavLink>
-      <NavLink to="/nueva" style={({ isActive }) => ({
-        ...linkBase(isActive),
-        color: isActive ? 'var(--accent)' : 'var(--text)',
-        background: 'rgba(6,182,212,.07)',
-        borderBottom: isActive ? '2px solid var(--accent)' : '2px solid transparent',
-      })}>
-        <span style={{ ...iconStyle('22px'), color: '#4ade80' }}>＋</span>
-        <span style={textStyle}>Nueva</span>
-      </NavLink>
-      <NavLink to="/stats" style={({ isActive }) => linkBase(isActive)}>
-        <span style={iconStyle()}>📊</span>
-        <span style={textStyle}>Stats</span>
-      </NavLink>
-      <NavLink to="/torneos" style={({ isActive }) => linkBase(isActive)}>
-        <span style={iconStyle()}>🏆</span>
-        <span style={textStyle}>Torneos</span>
-      </NavLink>
-      <NavLink to="/jugadores" style={({ isActive }) => linkBase(isActive)}>
-        <span style={iconStyle()}>👤</span>
-        <span style={textStyle}>Jugadores</span>
-      </NavLink>
-      <NavLink to="/logros" style={({ isActive }) => linkBase(isActive)}>
-        <span style={iconStyle()}>🏅</span>
-        <span style={textStyle}>Logros</span>
-      </NavLink>
+      {LINKS.map(l => (
+        <NavLink key={l.to} to={l.to} end={l.end} style={({ isActive }) => linkStyle(isActive, l.destacado)}>
+          <span style={{
+            height: 22, display: 'flex', alignItems: 'center',
+            fontSize: l.destacado ? 22 : 18, color: l.destacado ? '#4ade80' : undefined,
+          }}>{l.icon}</span>
+          {l.label}
+        </NavLink>
+      ))}
     </nav>
   )
 }

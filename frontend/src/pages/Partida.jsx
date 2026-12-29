@@ -457,7 +457,7 @@ export default function Partida() {
       {/* Borrado diferido — barra de deshacer (5s) */}
       {borrando && (
         <div style={{
-          position: 'fixed', bottom: 16, left: '50%', transform: 'translateX(-50%)',
+          position: 'fixed', bottom: desktop ? 16 : 'calc(var(--nav-bottom) + 68px)', left: '50%', transform: 'translateX(-50%)',
           zIndex: 9999, width: '90%', maxWidth: 380,
           background: 'rgba(127,29,29,.96)', borderRadius: 10, overflow: 'hidden',
           boxShadow: '0 4px 20px rgba(0,0,0,.5)', backdropFilter: 'blur(8px)',

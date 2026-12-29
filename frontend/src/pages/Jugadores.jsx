@@ -750,7 +750,7 @@ export default function Jugadores() {
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
         <h2 style={{ fontSize: '20px' }}>Jugadores</h2>
         {stats != null && (
-          <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 400 }}>
+          <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 400, whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {stats.length} registrado{stats.length !== 1 ? 's' : ''}
           </span>
         )}
@@ -762,7 +762,7 @@ export default function Jugadores() {
             background: 'var(--surface2)', border: '1px solid var(--border)',
             color: 'var(--text-dim)', fontSize: 12, fontWeight: 600, flexShrink: 0,
           }}
-        >📊 Estadísticas globales →</button>
+        >📊 Estadísticas →</button>
       </div>
 
       {/* Formulario de nuevo jugador */}
@@ -805,7 +805,7 @@ export default function Jugadores() {
         const inactivos = [...(stats ?? [])].filter(j => !j.activo).sort(sorter)
         return (
           <>
-            <div style={{ display: 'grid', gap: 'var(--gap)', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', alignItems: 'start' }}>
+            <div style={{ display: 'grid', gap: 'var(--gap)', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', alignItems: 'start' }}>
               {activos.map(j => (
                 <JugadorCard key={j.id} j={j} onReload={reload} todosStats={stats ?? []} />
               ))}
@@ -829,7 +829,7 @@ export default function Jugadores() {
                   <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{inactivos.length}</span>
                 </button>
                 {inactivosExpand && (
-                  <div style={{ display: 'grid', gap: 'var(--gap)', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', alignItems: 'start' }}>
+                  <div style={{ display: 'grid', gap: 'var(--gap)', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', alignItems: 'start' }}>
                     {inactivos.map(j => (
                       <JugadorCard key={j.id} j={j} onReload={reload} todosStats={stats ?? []} />
                     ))}

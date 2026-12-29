@@ -4,8 +4,8 @@
   "description": "Gestor de partidas de billar",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#161626",
-  "theme_color": "#e94560",
+  "background_color": "#0e0e14",
+  "theme_color": "#18181f",
   "orientation": "portrait",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

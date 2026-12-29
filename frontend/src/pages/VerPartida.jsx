@@ -45,27 +45,47 @@ export default function VerPartida() {
   const [avance, setAvance]       = useState(0)      // 0-1 dentro del tiro actual
   const [parado, setParado]       = useState(false)
   const [velocidad, setVelocidad] = useState(1)
-  const videoRef = useRef(null)
+  const [visible, setVisible]     = useState(null)   // tiro cuya imagen se ve
+  const videosRef = useRef({})                       // id de tiro → <video>
 
   const escena = escenas[Math.min(actual, escenas.length - 1)]
   const siguiente = escenas[actual + 1]
+  const tiroId = escena?.tiro.id
+  const video = () => videosRef.current[tiroId]
 
-  // Al cambiar de src el navegador vuelve a 1×
+  // Cada tiro tiene su propio <video>, uno encima de otro: el anterior sigue a la vista en su
+  // último fotograma hasta que el nuevo tiene imagen. Cambiar el src de uno solo daba un
+  // parpadeo en negro. El siguiente ya está debajo, cargado.
+  const enPantalla = escenas.filter(e => [visible, tiroId, siguiente?.tiro.id].includes(e.tiro.id))
+
   useEffect(() => {
-    if (videoRef.current) videoRef.current.playbackRate = velocidad
-  }, [velocidad, escena?.tiro.id])
+    const v = video()
+    if (!v) return
+    Object.values(videosRef.current).forEach(o => { if (o && o !== v) o.pause() })
+    let vigente = true
+    const mostrar = () => { if (vigente) setVisible(tiroId) }
+    if (v.currentTime > 0) v.currentTime = 0
+    v.requestVideoFrameCallback?.(mostrar)
+    v.addEventListener('timeupdate', mostrar)     // por si el navegador no tiene lo anterior
+    v.play().catch(() => {})
+    return () => { vigente = false; v.removeEventListener('timeupdate', mostrar) }
+  }, [tiroId, loading])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (video()) video().playbackRate = velocidad
+  }, [velocidad, tiroId, loading])   // eslint-disable-line react-hooks/exhaustive-deps
 
   function ir(i) {
     if (i < 0 || i >= escenas.length) return
     setAvance(0)
     if (i === actual) {
-      videoRef.current.currentTime = 0
-      videoRef.current.play().catch(() => {})
+      video().currentTime = 0
+      video().play().catch(() => {})
     } else setActual(i)
   }
 
   function alternar() {
-    const v = videoRef.current
+    const v = video()
     if (!v) return
     if (v.ended && actual === escenas.length - 1) { ir(0); return }
     if (v.paused) v.play().catch(() => {}); else v.pause()
@@ -110,21 +130,29 @@ export default function VerPartida() {
 
       {escena && (
         <>
-          <video
-            ref={videoRef} src={escena.tiro.clip}
-            autoPlay muted playsInline
+          <div
             onClick={alternar}
-            onPlay={() => setParado(false)} onPause={() => setParado(true)}
-            onTimeUpdate={e => setAvance(e.target.currentTime / (e.target.duration || 1))}
-            onEnded={() => ir(actual + 1)}
             style={{
-              alignSelf: 'center', aspectRatio: '9 / 16', maxWidth: '100%',
-              height: 'calc(100dvh / var(--zoom, 1) - var(--nav-height) - 214px)', minHeight: 300,
+              alignSelf: 'center', aspectRatio: '9 / 16', maxWidth: '100%', position: 'relative', overflow: 'hidden',
+              height: 'calc(100dvh / var(--zoom, 1) - var(--nav-height) - var(--nav-bottom) - 214px)', minHeight: 300,
               borderRadius: 10, background: '#000', cursor: 'pointer',
             }}
-          />
-          {/* El siguiente ya descargado: sin corte entre tiros */}
-          {siguiente && <video key={siguiente.tiro.id} src={siguiente.tiro.clip} preload="auto" muted style={{ display: 'none' }} />}
+          >
+            {enPantalla.map(({ tiro }) => {
+              const esActual = tiro.id === tiroId
+              return (
+                <video
+                  key={tiro.id} src={tiro.clip} preload="auto" muted playsInline
+                  ref={el => { if (el) videosRef.current[tiro.id] = el; else delete videosRef.current[tiro.id] }}
+                  onPlay={() => { if (esActual) setParado(false) }}
+                  onPause={e => { if (esActual && !e.target.ended) setParado(true) }}
+                  onTimeUpdate={e => { if (esActual) setAvance(e.target.currentTime / (e.target.duration || 1)) }}
+                  onEnded={() => { if (!esActual) return; if (siguiente) ir(actual + 1); else setParado(true) }}
+                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: tiro.id === visible ? 1 : 0 }}
+                />
+              )
+            })}
+          </div>
 
           {/* Qué pasa en este tiro */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minHeight: 26, fontSize: 13 }}>

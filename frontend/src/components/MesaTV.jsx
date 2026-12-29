@@ -9,7 +9,7 @@ export function VideoTiro({ tiro, enBucle = false, onFin }) {
     <video
       key={tiro.id} src={tiro.clip} autoPlay muted playsInline loop={enBucle}
       onEnded={onFin} onError={onFin}
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', background: '#000', animation: 'fadeIn .3s ease' }}
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', animation: 'fadeIn .3s ease' }}
     />
   )
 }

@@ -43,7 +43,7 @@ export default function ToastContainer() {
 
   return (
     <div role="status" style={{
-      position: 'fixed', bottom: 72, left: '50%', transform: 'translateX(-50%)',
+      position: 'fixed', bottom: 'max(72px, calc(var(--nav-bottom) + 12px))', left: '50%', transform: 'translateX(-50%)',
       zIndex: 9999, display: 'flex', flexDirection: 'column-reverse', gap: 6,
       alignItems: 'center', pointerEvents: 'none', width: '90%', maxWidth: 380,
     }}>
