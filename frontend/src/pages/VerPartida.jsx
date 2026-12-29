@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { usePartidaData } from '../hooks/usePartidaData'
 import { BolaPool } from '../components/Bola'
 import { camaraDifiere, CamaraVio } from '../components/partida/ClipTiro'
@@ -27,6 +27,7 @@ function Icono({ d }) {
 export default function VerPartida() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
   const { partida, turnos, tiros, jugadores, faltas, loading } = usePartidaData(id)
 
   const escenas = useMemo(() => tiros.filter(t => t.clip).map(tiro => {
@@ -41,13 +42,16 @@ export default function VerPartida() {
     }
   }), [tiros, turnos, jugadores, faltas, partida])
 
-  const [actual, setActual]       = useState(0)
+  const [elegido, setActual]      = useState(null)
   const [avance, setAvance]       = useState(0)      // 0-1 dentro del tiro actual
   const [parado, setParado]       = useState(false)
   const [velocidad, setVelocidad] = useState(1)
   const [visible, setVisible]     = useState(null)   // tiro cuya imagen se ve
   const videosRef = useRef({})                       // id de tiro → <video>
 
+  // Se puede abrir en un tiro concreto: ?tiro=id
+  const pedido = escenas.findIndex(e => e.tiro.id === Number(params.get('tiro')))
+  const actual = elegido ?? Math.max(0, pedido)
   const escena = escenas[Math.min(actual, escenas.length - 1)]
   const siguiente = escenas[actual + 1]
   const tiroId = escena?.tiro.id

@@ -12,6 +12,7 @@ import { parseFecha } from '../utils/fecha'
 import LineChart from '../components/stats/LineChart'
 import SesionesChart from '../components/stats/SesionesChart'
 import Podio from '../components/stats/Podio'
+import AtaqueDefensa from '../components/stats/AtaqueDefensa'
 
 const FALTAS_INTERNAS = ['Bola 8 ilegal', 'Tres faltas consecutivas', 'Blanca dentro (Scratch)']
 
@@ -338,6 +339,7 @@ export default function Estadisticas() {
     () => api.getAllStats(false, modalidadParam, desdeIso),
     [filtro, tiempo, desdeIso]
   )
+  const { data: juego } = useApi(() => api.getJuego(modalidadParam, desdeIso), [filtro, tiempo, desdeIso])
   const [faltas, setFaltas] = useState(null)
 
   const activeIdsKey = (stats ?? []).map(j => j.id).sort((a, b) => a - b).join(',')
@@ -666,6 +668,14 @@ export default function Estadisticas() {
     </div>
   ) : null
 
+  const bloqueJuego = juego && stats ? (
+    <AtaqueDefensa
+      juego={juego} jugadores={stats}
+      numeroPartida={id => (partidas ?? []).find(p => p.id === id)?.numero ?? id}
+      onVerTiro={r => navigate(`/partida/${r.partida_id}/video?tiro=${r.tiro_id}`)}
+    />
+  ) : null
+
   const vacio = tiempo === 'sesion' ? (
     <div style={{ textAlign: 'center', padding: '60px 20px' }}>
       <div style={{ fontSize: '48px', marginBottom: 12 }}>📊</div>
@@ -728,6 +738,7 @@ export default function Estadisticas() {
               {bloquePodio}
               {lineaKpis}
               {bloqueRanking}
+              {bloqueJuego}
               {bloqueRecords}
               {graficasTemporales.length > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 'var(--gap)' }}>
@@ -783,6 +794,7 @@ export default function Estadisticas() {
           {bloquePodio}
           {lineaKpis}
           {bloqueRanking}
+          {bloqueJuego}
           {bloqueRecords}
           {graficasTemporales.map(g => (
             <div key={g.titulo} className="card" style={{ padding: '12px' }}>

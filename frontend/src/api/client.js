@@ -30,6 +30,13 @@ export const api = {
     const qs = params.toString()
     return request('GET', `/jugadores/stats${qs ? `?${qs}` : ''}`)
   },
+  getJuego: (modalidad = null, desde = null) => {
+    const params = new URLSearchParams()
+    if (modalidad) params.set('modalidad', modalidad)
+    if (desde) params.set('desde', desde)
+    const qs = params.toString()
+    return request('GET', `/jugadores/juego${qs ? `?${qs}` : ''}`)
+  },
   getH2H: (id) => request('GET', `/jugadores/${id}/h2h`),
   getUltimasPartidas: (id) => request('GET', `/jugadores/${id}/ultimas-partidas`),
   getTorneosJugador: (id) => request('GET', `/jugadores/${id}/torneos`),

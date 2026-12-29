@@ -121,7 +121,9 @@ Limitaciones conocidas:
 - La **plantilla de saque** de bola 8 puede quedarse en la mesa con bolas encima: es fina
   y gris oscura, se borra de la imagen antes de buscar bolas. La de bola 9 (flecha) está
   sin probar con bolas, igual que el resto de bola 9.
-- La grabación continua no tiene borrado automático (~7 GB/h).
+- La grabación continua (~7 GB/h) se borra sola a los 30 días (MediaMTX). Las que sirven para
+  comprobar cambios se apartan a `/srv/billar/grabaciones-prueba/`, donde no se borran. Los
+  vídeos de cada tiro se guardan siempre.
 
 ## Interruptor «Automático»
 
@@ -178,6 +180,23 @@ Limitaciones conocidas:
 Ideas futuras (no ahora):
 - Estadísticas de puntería, con las posiciones guardadas.
 - GPU del PC (4060 Ti) solo si hiciera falta entrenar un modelo para leer números.
+
+## Puntería y defensa
+
+En Estadísticas, «Ataque y defensa». **No se intenta adivinar la tronera**: medido en 111 tiros,
+la dirección de la bola la acierta en 55 de 56 metidas, pero en los fallos solo es clara en 18 de
+39 (rebotes, defensas, fallos grandes). Señalarla con un gesto estorbaría al jugar.
+
+- **Ataque / deja / balance** (`app/logic_juego.py`, con todos los turnos, haya cámara o no):
+  bolas propias por visita a la mesa, bolas que saca el rival en la visita siguiente, y la resta.
+  Quien defiende no sale peor por meter menos. La visita del saque no cuenta.
+- **Dificultad** (`app/logic_punteria.py`, solo con cámara y en bola 8): margen de error de los
+  tres mejores tiros directos que hay desde las posiciones `antes`, pasado a probabilidad con una
+  curva que se reajusta sola con los tiros guardados. Dejando fuera cada partida: 36 % metidos
+  donde preveía difícil, 50 % en medio y 85 % en fácil.
+- Limitaciones: con pocos tiros es orientativo (por eso solo hay color si la diferencia supera la
+  suerte); el rival no se ajusta por nivel; con las primeras 78 partidas el balance no predice al
+  ganador mejor que el ataque solo (59 % frente a 60 %).
 
 ## Plan de la primera prueba (uno o dos fines de semana)
 

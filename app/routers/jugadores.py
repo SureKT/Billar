@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 from pydantic import BaseModel
 
-from app.models import Jugador, Turno, Partida, PartidaJugador, Falta, Torneo, TorneoJugador, TorneoEnfrentamiento
+from app.logic_juego import PartidaJugada, bolas_propias, calcular
+from app.models import Jugador, Turno, Tiro, Partida, PartidaJugador, Falta, Torneo, TorneoJugador, TorneoEnfrentamiento
 from app.database import get_session
 
 router = APIRouter(prefix="/api/jugadores", tags=["jugadores"])
@@ -254,19 +255,6 @@ def _calcular_stats(
     # completo (8 en bola8, 9 en bola9). Metida ilegal de la 8/9 = derrota, no suma.
     equipo_por_partida = {p.partida_id: p.equipo for p in participaciones}
 
-    def _bolas_propias(bolas: list[int], modalidad: str, grupo: Optional[str], gano: bool) -> int:
-        if modalidad == "bola9":
-            n = sum(1 for b in bolas if 1 <= b <= 8)
-            return n + 1 if gano and 9 in bolas else n  # la 9 legal = victoria
-        if grupo == "lisas":
-            n = sum(1 for b in bolas if 1 <= b <= 7)
-        elif grupo == "rayadas":
-            n = sum(1 for b in bolas if 9 <= b <= 15)
-        else:
-            # bola8 sin grupo asignado aún: cualquier numerada salvo la 8 y la blanca
-            n = sum(1 for b in bolas if 1 <= b <= 7 or 9 <= b <= 15)
-        return n + 1 if gano and 8 in bolas else n  # la 8 legal = victoria
-
     turnos_por_partida: dict[int, list[Turno]] = defaultdict(list)
     for t in turnos:
         turnos_por_partida[t.partida_id].append(t)
@@ -281,7 +269,7 @@ def _calcular_stats(
         gano = p.ganador_equipo == equipo
         racha = 0
         for t in sorted(ts, key=lambda t: t.numero):
-            racha += _bolas_propias(t.bolas_metidas, p.modalidad, grupo, gano)
+            racha += bolas_propias(t.bolas_metidas, p.modalidad, grupo, gano)
             if not t.repite:  # cambio de turno → cierra la visita
                 max_bolas_seguidas = max(max_bolas_seguidas, racha)
                 racha = 0
@@ -367,6 +355,64 @@ def stats_todos(
         q = q.where(Jugador.activo == True)  # noqa: E712
     jugadores = session.exec(q).all()
     return [_calcular_stats(session, j, modalidad, desde, hasta) for j in jugadores]
+
+
+class JuegoCamara(BaseModel):
+    tiros: int
+    mete: float             # fracción de tiros en los que metió una bola legal
+    esperado: float         # la que saca el grupo de media desde esas mismas posiciones
+    margen: float           # si `mete` − `esperado` no lo supera, puede ser suerte
+    tramos: list[list[int]]           # [metidos, tirados] en fáciles, medios y difíciles
+    deja: Optional[float] = None      # probabilidad de meter que le deja al rival
+    dejados: int = 0
+
+
+class JuegoJugador(BaseModel):
+    jugador_id: int
+    visitas: int
+    ataque: float                     # bolas propias por visita a la mesa
+    encaja: Optional[float] = None    # bolas que saca el rival en la visita siguiente
+    balance: Optional[float] = None   # ataque − encaja
+    margen: Optional[float] = None    # un balance menor que esto puede ser suerte
+    camara: Optional[JuegoCamara] = None
+
+
+class JuegoRecord(BaseModel):
+    jugador_id: int
+    partida_id: int
+    tiro_id: int
+    turno: int
+    prob: float
+
+
+class JuegoResponse(BaseModel):
+    jugadores: list[JuegoJugador]
+    tiro_dificil: Optional[JuegoRecord] = None    # el más difícil que se ha metido
+    mejor_defensa: Optional[JuegoRecord] = None   # el que peor posición dejó, sin falta
+
+
+@router.get("/juego", response_model=JuegoResponse)
+def ataque_y_defensa(
+    modalidad: Optional[str] = None,
+    desde: Optional[datetime] = None,
+    hasta: Optional[datetime] = None,
+    session: Session = Depends(get_session),
+):
+    """Ataque, defensa y puntería. Solo partidas terminadas: a medias falta saber qué hizo el rival."""
+    partidas = session.exec(select(Partida).where(Partida.estado == "finalizada")).all()
+    equipos, turnos, tiros = defaultdict(dict), defaultdict(list), defaultdict(list)
+    for pj in session.exec(select(PartidaJugador)).all():
+        equipos[pj.partida_id][pj.jugador_id] = pj.equipo
+    for t in session.exec(select(Turno)).all():
+        turnos[t.partida_id].append(t)
+    for t in session.exec(select(Tiro)).all():
+        tiros[t.partida_id].append(t)
+    contar = {p.id for p in partidas
+              if (not modalidad or p.modalidad == modalidad)
+              and (not desde or p.fecha >= desde) and (not hasta or p.fecha <= hasta)}
+    faltas = {f.id: f.nombre for f in session.exec(select(Falta)).all()}
+    return calcular([PartidaJugada(p, equipos[p.id], turnos[p.id], tiros[p.id]) for p in partidas],
+                    contar, faltas)
 
 
 @router.get("/{jugador_id}/stats", response_model=JugadorStats)

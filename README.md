@@ -67,6 +67,8 @@ Soporta **Bola 8** y **Bola 9** con lógica completa y automática.
 - **Filtro global por modalidad** (sticky en scroll): Todas / Bola 8 / Bola 9 — filtra todas las secciones
 - Cards resumen: partidas, en curso, finalizadas, jugadores, duración media, faltas totales y por partida
 - **Récords:** mejor win rate, más bolas, más eficiente (bolas/turno), racha actual, racha histórica, partida más rápida, partida más lenta
+- **Ataque y defensa:** bolas que mete cada uno por visita a la mesa, las que saca el rival justo después, y el balance; así no sale peor quien prefiere defender
+- **Puntería** (tiros grabados por la cámara): % metido frente a lo esperado por la dificultad de la posición, por tramos, y lo que se le deja al rival; con acceso al vídeo del tiro más difícil y de la mejor defensa
 - **Gráficas horizontales:**
   - Bolas metidas por jugador
   - Eficiencia (bolas/turno)
@@ -259,6 +261,8 @@ billar/
 │   ├── models.py        # Jugador, Partida, Turno, Bola, Falta
 │   ├── database.py      # Init DB, seed bolas y faltas
 │   ├── logic.py         # evaluar_turno — lógica central
+│   ├── logic_juego.py   # ataque y defensa por jugador
+│   ├── logic_punteria.py # dificultad de un tiro según las posiciones
 │   ├── consistencia.py  # métrica de consistencia (función pura)
 │   ├── mcp_server.py    # servidor MCP de solo lectura (stdio)
 │   └── routers/

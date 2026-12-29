@@ -130,6 +130,10 @@ class Tiro(SQLModel, table=True):
     def metidas(self) -> list[int]:
         return json.loads(self.metidas_json or "[]")
 
+    @property
+    def antes(self) -> dict[str, list[float]]:
+        return json.loads(self.antes_json or "{}")
+
 
 class Camara(SQLModel, table=True):
     """Ajuste de la cámara de la mesa: una sola fila (id=1), porque hay una sola mesa."""
