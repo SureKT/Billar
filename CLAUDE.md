@@ -85,7 +85,7 @@ Corre en el server `surehub-home` como imagen custom (build desde fuente). No es
 #### 1. Break (turno numero=1)
 - Si hay falta → bola en mano para el siguiente jugador (repite=False)
 - Si mete bolas → NO asigna grupo todavía (el break nunca asigna grupos)
-- Si mete la bola 8 en el break → pierde la partida inmediatamente
+- Si mete la bola 8 en el break → gana la partida inmediatamente (Golden Break), salvo que meta también la blanca: entonces pierde. Es norma de la casa, distinta de la oficial a propósito
 
 #### 2. Fase sin grupos asignados (post-break, grupos = null)
 - Un turno asigna grupos si cumple TODO lo siguiente:
@@ -129,7 +129,7 @@ Corre en el server `surehub-home` como imagen custom (build desde fuente). No es
 | Metes la 8 sin bolas pendientes de tu equipo | Ganas |
 | Metes la 8 con bolas pendientes de tu equipo | Pierdes |
 | Metes la 8 y la blanca en el mismo turno | Pierdes |
-| Metes la 8 en el break | Pierdes |
+| Metes la 8 en el break (sin la blanca) | Ganas (Golden Break) |
 | Falta "Bola 8 ilegal" | Pierdes |
 | Tres faltas consecutivas del equipo | Pierdes |
 
