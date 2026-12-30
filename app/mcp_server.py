@@ -4,9 +4,8 @@ Servidor MCP de Billar (solo lectura, transporte stdio).
 Arranque: `python -m app.mcp_server`. Lee la DB indicada por DATABASE_URL (la misma
 variable que la app) en modo solo lectura de SQLite.
 
-Es un adaptador fino: el ranking y las stats reutilizan `_calcular_stats` del router de
-jugadores, para que el MCP y la app den las mismas cifras. Importar una funciÃ³n privada de
-un router es deuda consciente; desaparece al extraer la capa de servicios.
+Es un adaptador fino: el ranking y las stats salen de `app/servicios/jugadores.py`, la
+misma capa que usa la API REST, para que el MCP y la app den las mismas cifras.
 La consistencia vive en `app/consistencia.py` como funciÃ³n pura.
 
 Nada debe escribir en stdout salvo el protocolo: stdout ES el canal MCP.
@@ -30,7 +29,7 @@ from mcp.types import ToolAnnotations
 
 from app.consistencia import DEFINICION, calcular_consistencia
 from app.models import Jugador, Partida, Turno
-from app.routers.jugadores import JugadorStats, _calcular_stats
+from app.servicios.jugadores import JugadorStats, calcular_stats, listar_jugadores
 
 Modalidad = Literal["bola8", "bola9"]
 Criterio = Literal["win_rate", "bolas_por_turno", "partidas_ganadas"]
@@ -124,14 +123,8 @@ def crear_engine_solo_lectura(ruta_db: str | Path) -> Engine:
     )
 
 
-def _jugadores_activos(session: Session) -> list[Jugador]:
-    return list(session.exec(
-        select(Jugador).where(Jugador.activo == True).order_by(Jugador.nombre)  # noqa: E712
-    ).all())
-
-
 def _buscar_jugador(session: Session, nombre: str) -> Jugador:
-    activos = _jugadores_activos(session)
+    activos = listar_jugadores(session, incluir_inactivos=False)
     buscado = nombre.strip().casefold()
     for j in activos:
         if j.nombre.casefold() == buscado:
@@ -197,7 +190,7 @@ def crear_servidor(engine: Engine) -> MCPServer:
         min_partidas no entran en el ranking y aparecen en por_debajo_del_minimo.
         """
         with Session(engine) as s:
-            stats = [_calcular_stats(s, j, modalidad) for j in _jugadores_activos(s)]
+            stats = [calcular_stats(s, j, modalidad) for j in listar_jugadores(s, incluir_inactivos=False)]
 
         def valor(st: JugadorStats) -> float:
             if criterio == "win_rate":
@@ -235,7 +228,7 @@ def crear_servidor(engine: Engine) -> MCPServer:
         para ambas. Si el nombre no existe, el error lista los nombres vÃ¡lidos.
         """
         with Session(engine) as s:
-            st = _calcular_stats(s, _buscar_jugador(s, nombre), modalidad)
+            st = calcular_stats(s, _buscar_jugador(s, nombre), modalidad)
 
         h = st.histograma_bolas_turno or [0] * 5
         return StatsJugador(
@@ -273,7 +266,7 @@ def crear_servidor(engine: Engine) -> MCPServer:
         metiendo pocas bolas. modalidad: bola8, bola9 o vacÃ­o para ambas.
         """
         with Session(engine) as s:
-            jugadores = _jugadores_activos(s)
+            jugadores = listar_jugadores(s, incluir_inactivos=False)
             datos = _turnos_y_bolas_por_partida(s, modalidad)
 
         filas = []

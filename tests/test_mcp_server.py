@@ -14,6 +14,9 @@ Escenario sembrado:
 - Carla está activa pero no ha jugado.
 - Dani está inactivo.
 """
+import subprocess
+import sys
+
 import anyio
 import pytest
 from sqlalchemy.exc import OperationalError
@@ -222,3 +225,10 @@ def test_engine_solo_lectura_no_crea_db_si_no_existe(tmp_path):
         with engine.connect():
             pass
     assert not ruta.exists()
+
+
+def test_mcp_no_depende_de_los_routers():
+    """El MCP cuelga de la capa de servicios: importarlo no debe cargar ningún router."""
+    codigo = "import sys, app.mcp_server; print([m for m in sys.modules if m.startswith('app.routers')], file=sys.stderr)"
+    r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, check=True)
+    assert r.stderr.strip().endswith("[]")

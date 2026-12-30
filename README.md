@@ -201,10 +201,10 @@ hay puerto nuevo que exponer ni OAuth que montar (el mecanismo de autorización 
 define para HTTP; en stdio no aplica, las credenciales vienen del entorno). Si
 algún día hubiese varios usuarios o clientes web, entonces sí tocaría Streamable HTTP + OAuth.
 
-**Deuda consciente:** el ranking y las stats reutilizan `_calcular_stats` del router de
-jugadores para dar las mismas cifras que la app. Que un adaptador importe una función privada
-de otro adaptador es justo lo que resuelve la siguiente fase: extraer una capa de servicios
-(ports & adapters) de la que cuelguen la API REST y el MCP por igual.
+**Capa de servicios:** el ranking y las stats salen de
+[`app/servicios/jugadores.py`](app/servicios/jugadores.py), de la que cuelgan la API REST y el
+MCP por igual, así que ambos dan las mismas cifras. Los adaptadores (routers y MCP) importan
+funciones públicas de servicios, nunca uno del otro.
 
 ---
 
@@ -265,6 +265,8 @@ billar/
 │   ├── logic_punteria.py # dificultad de un tiro según las posiciones
 │   ├── consistencia.py  # métrica de consistencia (función pura)
 │   ├── mcp_server.py    # servidor MCP de solo lectura (stdio)
+│   ├── servicios/
+│   │   └── jugadores.py # stats y listado, compartidos por la API y el MCP
 │   └── routers/
 │       ├── jugadores.py # Stats, H2H, color, activo
 │       ├── partidas.py  # CRUD, sugerencias, SSE eventos
