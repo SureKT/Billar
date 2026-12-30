@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import AuraPartida from './AuraPartida'
 import SharePreview from '../SharePreview'
 import ShareCardPartida from '../ShareCardPartida'
 import { parseFecha } from '../../utils/fecha'
@@ -49,7 +50,7 @@ function MiniBar({ value, max, color }) {
   )
 }
 
-export default function ResultadoBanner({ partida, turnos, jugadores, onRevancha, onRepetir, torneoId, logrosPartida }) {
+export default function ResultadoBanner({ partida, turnos, jugadores, onRevancha, onRepetir, torneoId, logrosPartida, tiros, version }) {
   const [sharing, setSharing] = useState(false)
   const [logrosAbierto, setLogrosAbierto] = useState(true)
   // Derivar estadísticas por jugador
@@ -172,6 +173,8 @@ export default function ResultadoBanner({ partida, turnos, jugadores, onRevancha
             )
           })}
       </div>
+
+      <AuraPartida partida={partida} jugadores={jugadores} tiros={tiros} version={version} />
 
       {/* ── Logros desbloqueados en esta partida ── */}
       {logrosPartida?.length > 0 && (

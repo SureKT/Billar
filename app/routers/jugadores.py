@@ -1,13 +1,14 @@
-from collections import defaultdict
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 from pydantic import BaseModel
 
-from app.logic_juego import PartidaJugada, calcular
-from app.models import Jugador, Turno, Tiro, Partida, PartidaJugador, Falta, Torneo, TorneoJugador, TorneoEnfrentamiento
+from app.logic_juego import calcular
+from app.models import Jugador, Turno, Partida, PartidaJugador, Falta, Torneo, TorneoJugador, TorneoEnfrentamiento
 from app.database import get_session
+from app.servicios.aura import AuraJugador, ranking_aura
+from app.servicios.juego import cargar_partidas
 from app.servicios.jugadores import JugadorStats, calcular_stats, listar_jugadores as consultar_jugadores
 
 router = APIRouter(prefix="/api/jugadores", tags=["jugadores"])
@@ -111,6 +112,11 @@ class JuegoResponse(BaseModel):
     mejor_defensa: Optional[JuegoRecord] = None   # el que peor posición dejó, sin falta
 
 
+def _en_filtro(p: Partida, modalidad: Optional[str], desde: Optional[datetime], hasta: Optional[datetime]) -> bool:
+    return ((not modalidad or p.modalidad == modalidad)
+            and (not desde or p.fecha >= desde) and (not hasta or p.fecha <= hasta))
+
+
 @router.get("/juego", response_model=JuegoResponse)
 def ataque_y_defensa(
     modalidad: Optional[str] = None,
@@ -120,19 +126,21 @@ def ataque_y_defensa(
 ):
     """Ataque, defensa y puntería. Solo partidas terminadas: a medias falta saber qué hizo el rival."""
     partidas = session.exec(select(Partida).where(Partida.estado == "finalizada")).all()
-    equipos, turnos, tiros = defaultdict(dict), defaultdict(list), defaultdict(list)
-    for pj in session.exec(select(PartidaJugador)).all():
-        equipos[pj.partida_id][pj.jugador_id] = pj.equipo
-    for t in session.exec(select(Turno)).all():
-        turnos[t.partida_id].append(t)
-    for t in session.exec(select(Tiro)).all():
-        tiros[t.partida_id].append(t)
-    contar = {p.id for p in partidas
-              if (not modalidad or p.modalidad == modalidad)
-              and (not desde or p.fecha >= desde) and (not hasta or p.fecha <= hasta)}
+    contar = {p.id for p in partidas if _en_filtro(p, modalidad, desde, hasta)}
     faltas = {f.id: f.nombre for f in session.exec(select(Falta)).all()}
-    return calcular([PartidaJugada(p, equipos[p.id], turnos[p.id], tiros[p.id]) for p in partidas],
-                    contar, faltas)
+    return calcular(cargar_partidas(session, partidas), contar, faltas)
+
+
+@router.get("/aura", response_model=list[AuraJugador])
+def aura(
+    modalidad: Optional[str] = None,
+    desde: Optional[datetime] = None,
+    hasta: Optional[datetime] = None,
+    session: Session = Depends(get_session),
+):
+    """Ranking de aura, de más a menos. Solo partidas terminadas y grabadas por la cámara."""
+    partidas = session.exec(select(Partida).where(Partida.estado == "finalizada")).all()
+    return ranking_aura(session, [p for p in partidas if _en_filtro(p, modalidad, desde, hasta)])
 
 
 @router.get("/{jugador_id}/stats", response_model=JugadorStats)

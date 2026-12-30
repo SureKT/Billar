@@ -12,6 +12,7 @@ import { parseFecha } from '../utils/fecha'
 import LineChart from '../components/stats/LineChart'
 import SesionesChart from '../components/stats/SesionesChart'
 import Podio from '../components/stats/Podio'
+import RankingAura from '../components/stats/RankingAura'
 import AtaqueDefensa from '../components/stats/AtaqueDefensa'
 
 const FALTAS_INTERNAS = ['Bola 8 ilegal', 'Tres faltas consecutivas', 'Blanca dentro (Scratch)']
@@ -340,6 +341,7 @@ export default function Estadisticas() {
     [filtro, tiempo, desdeIso]
   )
   const { data: juego } = useApi(() => api.getJuego(modalidadParam, desdeIso), [filtro, tiempo, desdeIso])
+  const { data: aura } = useApi(() => api.getAura(modalidadParam, desdeIso), [filtro, tiempo, desdeIso])
   const [faltas, setFaltas] = useState(null)
 
   const activeIdsKey = (stats ?? []).map(j => j.id).sort((a, b) => a - b).join(',')
@@ -668,6 +670,14 @@ export default function Estadisticas() {
     </div>
   ) : null
 
+  const bloqueAura = aura && stats ? (
+    <RankingAura
+      aura={aura} jugadores={stats}
+      numeroPartida={id => (partidas ?? []).find(p => p.id === id)?.numero ?? id}
+      onVerTiro={r => navigate(`/partida/${r.partida_id}/video?tiro=${r.tiro_id}`)}
+    />
+  ) : null
+
   const bloqueJuego = juego && stats ? (
     <AtaqueDefensa
       juego={juego} jugadores={stats}
@@ -739,6 +749,7 @@ export default function Estadisticas() {
               {lineaKpis}
               {bloqueRanking}
               {bloqueJuego}
+              {bloqueAura}
               {bloqueRecords}
               {graficasTemporales.length > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 'var(--gap)' }}>
@@ -795,6 +806,7 @@ export default function Estadisticas() {
           {lineaKpis}
           {bloqueRanking}
           {bloqueJuego}
+          {bloqueAura}
           {bloqueRecords}
           {graficasTemporales.map(g => (
             <div key={g.titulo} className="card" style={{ padding: '12px' }}>

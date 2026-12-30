@@ -538,6 +538,8 @@ export default function Partida() {
                 onRepetir={repetir}
                 torneoId={partida.torneo_id}
                 logrosPartida={logrosPartida}
+                tiros={tiros}
+                version={ultimoReload}
               />
               {partida.torneo_id && (
                 <button
