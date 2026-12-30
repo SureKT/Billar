@@ -238,7 +238,7 @@ export default function NuevaPartida() {
   const [nombrePlantilla, setNombrePlantilla] = useState('')
   const navigate = useNavigate()
 
-  // Sugerencia de quién saca: el que NO sacó la última vez
+  // Sugerencia de quién saca: el equipo que NO sacó la última vez
   const todosIdsKey = [...equipo1, ...equipo2].sort((a, b) => a - b).join(',')
   useEffect(() => {
     if (equipo1.length === 0 || equipo2.length === 0) { setUltimoSaqueId(null); return }
@@ -247,7 +247,7 @@ export default function NuevaPartida() {
       .then(({ ultimo_saque_id }) => {
         setUltimoSaqueId(ultimo_saque_id)
         if (ultimo_saque_id) {
-          const sugerido = ids.find(id => id !== ultimo_saque_id)
+          const sugerido = (equipo1.includes(ultimo_saque_id) ? equipo2 : equipo1)[0]
           if (sugerido) setPrimerJugador(sugerido)
         }
       })

@@ -81,7 +81,7 @@ def _build_clasificacion(session: Session, jugadores: list, enfrentamientos: lis
         stats[ganador_id]["victorias"] += 1
         stats[perdedor_id]["derrotas"] += 1
 
-        turnos = session.exec(select(Turno).where(Turno.partida_id == enf.partida_id)).all()
+        turnos = session.exec(select(Turno).where(Turno.partida_id == enf.partida_id, Turno.anulado == False)).all()  # noqa: E712
         for t in turnos:
             if t.jugador_id in stats:
                 stats[t.jugador_id]["bolas"] += len([b for b in t.bolas_metidas if b != 0])

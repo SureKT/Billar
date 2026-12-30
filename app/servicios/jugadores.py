@@ -80,16 +80,16 @@ def calcular_stats(
             return False
         return True
 
+    # Todas de una vez, no una consulta por partida
+    todas = {p.id: p for p in session.exec(select(Partida).where(Partida.id.in_(all_partida_ids))).all()}
+    equipo_en = {p.partida_id: p.equipo for p in participaciones}
+
     if modalidad or desde or hasta:
-        partida_ids = [
-            pid for pid in all_partida_ids
-            if (p := session.get(Partida, pid)) and _pasa_filtro(p)
-        ]
+        partida_ids = [pid for pid in all_partida_ids if (p := todas.get(pid)) and _pasa_filtro(p)]
     else:
         partida_ids = all_partida_ids
 
-    # Cargar todas las partidas una sola vez (evita N+1 repetidos)
-    partida_map = {pid: session.get(Partida, pid) for pid in partida_ids}
+    partida_map = {pid: todas.get(pid) for pid in partida_ids}
 
     partidas_jugadas = len(partida_ids)
     partidas_ganadas = 0
@@ -108,14 +108,8 @@ def calcular_stats(
             partidas_jugadas_bola8 += 1
         elif partida.modalidad == "bola9":
             partidas_jugadas_bola9 += 1
-        pj = session.exec(
-            select(PartidaJugador).where(
-                PartidaJugador.partida_id == pid,
-                PartidaJugador.jugador_id == jugador.id,
-            )
-        ).first()
-        if partida.ganador_equipo and pj:
-            gano = pj.equipo == partida.ganador_equipo
+        if partida.ganador_equipo:
+            gano = equipo_en[pid] == partida.ganador_equipo
             if gano:
                 partidas_ganadas += 1
                 if partida.modalidad == "bola8":
@@ -165,7 +159,7 @@ def calcular_stats(
     duracion_promedio_min = round(sum(duraciones_min) / len(duraciones_min), 1) if duraciones_min else None
 
     partida_ids_set = set(partida_ids)
-    all_turnos = session.exec(select(Turno).where(Turno.jugador_id == jugador.id)).all()
+    all_turnos = session.exec(select(Turno).where(Turno.jugador_id == jugador.id, Turno.anulado == False)).all()
     turnos = [t for t in all_turnos if t.partida_id in partida_ids_set]
     # Excluir bola blanca (0) de todos los conteos de bolas
     bolas_metidas = sum(sum(1 for b in t.bolas_metidas if b != 0) for t in turnos)
@@ -246,7 +240,6 @@ def calcular_stats(
     # La bola de victoria (8 en bola8, 9 en bola9) SÍ cuenta, pero solo cuando es legal
     # (el jugador gana esa partida) — así el máximo posible en una visita es un runout
     # completo (8 en bola8, 9 en bola9). Metida ilegal de la 8/9 = derrota, no suma.
-    equipo_por_partida = {p.partida_id: p.equipo for p in participaciones}
 
     turnos_por_partida: dict[int, list[Turno]] = defaultdict(list)
     for t in turnos:
@@ -257,7 +250,7 @@ def calcular_stats(
         p = partida_map.get(pid)
         if not p:
             continue
-        equipo = equipo_por_partida.get(pid, 1)
+        equipo = equipo_en.get(pid, 1)
         grupo = p.equipo1_grupo if equipo == 1 else p.equipo2_grupo
         gano = p.ganador_equipo == equipo
         racha = 0

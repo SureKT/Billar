@@ -4,6 +4,9 @@ import { usePartidaData } from '../hooks/usePartidaData'
 import { BolaPool } from '../components/Bola'
 import { camaraDifiere, CamaraVio } from '../components/partida/ClipTiro'
 import { nombresFaltas } from '../utils/faltas'
+import { api } from '../api/client'
+import { compartirArchivo } from '../utils/compartir'
+import { signoAura, colorAura } from '../utils/aura'
 
 const TEAM_COLOR = { 1: 'var(--team1)', 2: 'var(--team2)' }
 const VELOCIDADES = [1, 2, 0.5]
@@ -47,6 +50,8 @@ export default function VerPartida() {
   const [parado, setParado]       = useState(false)
   const [velocidad, setVelocidad] = useState(1)
   const [visible, setVisible]     = useState(null)   // tiro cuya imagen se ve
+  const [aura, setAura]           = useState({})     // id de tiro → puntos
+  const [compartiendo, setCompartiendo] = useState(null)   // null | 'preparando' | 'error'
   const videosRef = useRef({})                       // id de tiro → <video>
 
   // Se puede abrir en un tiro concreto: ?tiro=id
@@ -78,6 +83,30 @@ export default function VerPartida() {
   useEffect(() => {
     if (video()) video().playbackRate = velocidad
   }, [velocidad, tiroId, loading])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    api.getAuraPartida(id)
+      .then(d => setAura(Object.fromEntries((d ?? []).filter(a => a.tiro_id).map(a => [a.tiro_id, a.puntos]))))
+      .catch(() => {})
+  }, [id])
+
+  useEffect(() => { setCompartiendo(null) }, [tiroId])
+
+  async function compartir() {
+    const { tiro, jugador, bolas } = escena
+    const puntos = aura[tiro.id]
+    const texto = [jugador, bolas.length ? `bola ${bolas.join(', ')}` : null, puntos ? `✨ ${signoAura(puntos)} de aura` : null]
+      .filter(Boolean).join(' · ')
+    setCompartiendo('preparando')
+    try {
+      const res = await fetch(tiro.clip)
+      if (!res.ok) throw new Error(res.statusText)
+      await compartirArchivo(new Blob([await res.blob()], { type: 'video/mp4' }), `billar-${partida.numero ?? id}-tiro-${actual + 1}.mp4`, texto)
+      setCompartiendo(null)
+    } catch {
+      setCompartiendo('error')
+    }
+  }
 
   function ir(i) {
     if (i < 0 || i >= escenas.length) return
@@ -165,10 +194,17 @@ export default function VerPartida() {
               {escena.jugador}
             </span>
             {escena.bolas.map(n => <BolaPool key={n} numero={n} size={22} />)}
+            {aura[tiroId] && (
+              <span style={{ fontWeight: 800, color: colorAura(aura[tiroId]) }}>✨ {signoAura(aura[tiroId])}</span>
+            )}
             {escena.falta && (
               <span className="badge" style={{ background: 'rgba(127,29,29,.5)', color: '#fca5a5', fontSize: 11 }}>{escena.falta}</span>
             )}
             {camaraDifiere(escena.tiro, escena.turno) && <CamaraVio tiro={escena.tiro} size={18} />}
+            <button
+              className="btn btn-ghost" onClick={compartir} disabled={compartiendo === 'preparando'}
+              style={{ marginLeft: 'auto', padding: '5px 10px', fontSize: 12, color: compartiendo === 'error' ? '#fca5a5' : undefined }}
+            >{compartiendo === 'preparando' ? 'Preparando…' : compartiendo === 'error' ? 'No se pudo · Reintentar' : '↑ Compartir tiro'}</button>
           </div>
 
           {/* La partida de un vistazo: un tramo por tiro, con sus bolas y faltas encima */}

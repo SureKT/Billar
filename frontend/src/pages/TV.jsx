@@ -39,7 +39,7 @@ function useTVData(selectedId) {
         ])
         nuEst[p.id] = est
         nuTiro[p.id] = tiro
-        nuTur[p.id] = Array.isArray(turns) ? turns : []
+        nuTur[p.id] = Array.isArray(turns) ? turns.filter(t => !t.anulado) : []
       }))
       // merge so finalized partidas keep their last snapshot
       setEstados(prev => ({ ...prev, ...nuEst }))

@@ -8,6 +8,7 @@ from app.logic_juego import calcular
 from app.models import Jugador, Turno, Partida, PartidaJugador, Falta, Torneo, TorneoJugador, TorneoEnfrentamiento
 from app.database import get_session
 from app.servicios.aura import AuraJugador, ranking_aura
+from app.servicios.fechas import FechaUTC
 from app.servicios.juego import cargar_partidas
 from app.servicios.jugadores import JugadorStats, calcular_stats, listar_jugadores as consultar_jugadores
 
@@ -70,8 +71,8 @@ def editar_jugador(jugador_id: int, datos: JugadorCreate, session: Session = Dep
 def stats_todos(
     incluir_inactivos: bool = False,
     modalidad: Optional[str] = None,
-    desde: Optional[datetime] = None,
-    hasta: Optional[datetime] = None,
+    desde: Optional[FechaUTC] = None,
+    hasta: Optional[FechaUTC] = None,
     session: Session = Depends(get_session),
 ):
     jugadores = consultar_jugadores(session, incluir_inactivos)
@@ -128,8 +129,8 @@ def _en_filtro(p: Partida, modalidad: Optional[str], desde: Optional[datetime], 
 @router.get("/juego", response_model=JuegoResponse)
 def ataque_y_defensa(
     modalidad: Optional[str] = None,
-    desde: Optional[datetime] = None,
-    hasta: Optional[datetime] = None,
+    desde: Optional[FechaUTC] = None,
+    hasta: Optional[FechaUTC] = None,
     session: Session = Depends(get_session),
 ):
     """Ataque, defensa y puntería. Solo partidas terminadas: a medias falta saber qué hizo el rival."""
@@ -142,8 +143,8 @@ def ataque_y_defensa(
 @router.get("/aura", response_model=list[AuraJugador])
 def aura(
     modalidad: Optional[str] = None,
-    desde: Optional[datetime] = None,
-    hasta: Optional[datetime] = None,
+    desde: Optional[FechaUTC] = None,
+    hasta: Optional[FechaUTC] = None,
     session: Session = Depends(get_session),
 ):
     """Ranking de aura, de más a menos. Solo partidas terminadas y grabadas por la cámara."""
@@ -356,9 +357,9 @@ def eliminar_jugador(jugador_id: int, session: Session = Depends(get_session)):
     jugador = session.get(Jugador, jugador_id)
     if not jugador:
         raise HTTPException(status_code=404, detail="Jugador no encontrado")
-    for t in session.exec(select(Turno).where(Turno.jugador_id == jugador_id)).all():
-        session.delete(t)
-    for pj in session.exec(select(PartidaJugador).where(PartidaJugador.jugador_id == jugador_id)).all():
-        session.delete(pj)
+    # Sus turnos y su equipo son parte de partidas de otros: quitarlos las rompería
+    for tabla in (PartidaJugador, TorneoJugador, Turno):
+        if session.exec(select(tabla).where(tabla.jugador_id == jugador_id)).first():
+            raise HTTPException(status_code=409, detail="Ya ha jugado: desactívalo para ocultarlo sin perder sus partidas")
     session.delete(jugador)
     session.commit()

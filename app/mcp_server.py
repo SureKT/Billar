@@ -6,7 +6,7 @@ variable que la app) en modo solo lectura de SQLite.
 
 Es un adaptador fino: el ranking y las stats salen de `app/servicios/jugadores.py`, la
 misma capa que usa la API REST, para que el MCP y la app den las mismas cifras.
-La consistencia vive en `app/consistencia.py` como funciÃ³n pura.
+La consistencia vive en `app/consistencia.py` como función pura.
 
 Nada debe escribir en stdout salvo el protocolo: stdout ES el canal MCP.
 """
@@ -42,8 +42,8 @@ SOLO_LECTURA = ToolAnnotations(
 )
 
 INSTRUCCIONES = (
-    "EstadÃ­sticas de partidas de billar (bola 8 y bola 9) entre un grupo de amigos. "
-    "Solo lectura. Las cifras ya vienen calculadas: interprÃ©talas, no las recalcules. "
+    "Estadísticas de partidas de billar (bola 8 y bola 9) entre un grupo de amigos. "
+    "Solo lectura. Las cifras ya vienen calculadas: interprétalas, no las recalcules. "
     "Los jugadores se identifican por nombre. Solo se consideran jugadores activos."
 )
 
@@ -55,7 +55,7 @@ INSTRUCCIONES = (
 class PosicionRanking(BaseModel):
     posicion: int
     nombre: str
-    valor: float = Field(description="Valor del criterio (win_rate en %, bolas_por_turno o nÂº de victorias)")
+    valor: float = Field(description="Valor del criterio (win_rate en %, bolas_por_turno o nº de victorias)")
     partidas_jugadas: int
     partidas_ganadas: int
 
@@ -76,10 +76,10 @@ class StatsJugador(BaseModel):
     win_rate_pct: float
     bolas_metidas: int = Field(description="Sin contar la blanca")
     bolas_por_turno: float
-    bolas_por_turno_ultimas_5: Optional[float] = Field(description="Ãšltimas 5 partidas finalizadas; None si hay menos de 2")
+    bolas_por_turno_ultimas_5: Optional[float] = Field(description="Últimas 5 partidas finalizadas; None si hay menos de 2")
     bolas_por_partida: float
     max_bolas_turno: int
-    max_bolas_seguidas: int = Field(description="MÃ¡ximo de bolas propias en una visita a la mesa sin ceder el turno")
+    max_bolas_seguidas: int = Field(description="Máximo de bolas propias en una visita a la mesa sin ceder el turno")
     racha_actual: int = Field(description="Positivo = victorias seguidas, negativo = derrotas seguidas")
     racha_mejor: int
     racha_peor: int
@@ -88,24 +88,24 @@ class StatsJugador(BaseModel):
     faltas_por_partida: float
     falta_frecuente_bola8: Optional[str]
     falta_frecuente_bola9: Optional[str]
-    histograma_bolas_turno: dict[str, int] = Field(description="NÂº de turnos con 0, 1, 2, 3 y 4+ bolas")
+    histograma_bolas_turno: dict[str, int] = Field(description="Nº de turnos con 0, 1, 2, 3 y 4+ bolas")
     duracion_promedio_min: Optional[float]
 
 
 class ConsistenciaJugador(BaseModel):
-    posicion: Optional[int] = Field(description="1 = mÃ¡s consistente; None si no clasifica")
+    posicion: Optional[int] = Field(description="1 = más consistente; None si no clasifica")
     nombre: str
     partidas_validas: int
     media_bolas_turno: Optional[float]
     desviacion: Optional[float]
-    cv: Optional[float] = Field(description="Coeficiente de variaciÃ³n; menor = mÃ¡s consistente")
-    motivo: Optional[str] = Field(description="Por quÃ© no clasifica; None si clasifica")
+    cv: Optional[float] = Field(description="Coeficiente de variación; menor = más consistente")
+    motivo: Optional[str] = Field(description="Por qué no clasifica; None si clasifica")
 
 
 class ResultadoConsistencia(BaseModel):
     definicion: str
     modalidad: Optional[Modalidad]
-    clasificados: list[ConsistenciaJugador] = Field(description="De mÃ¡s a menos consistente")
+    clasificados: list[ConsistenciaJugador] = Field(description="De más a menos consistente")
     sin_clasificar: list[ConsistenciaJugador]
 
 
@@ -114,8 +114,8 @@ class ResultadoConsistencia(BaseModel):
 # ---------------------------------------------------------------------------
 
 def crear_engine_solo_lectura(ruta_db: str | Path) -> Engine:
-    """Engine sobre SQLite en modo `ro`: cualquier escritura falla en la propia conexiÃ³n,
-    y si el fichero no existe falla en vez de crear una DB vacÃ­a."""
+    """Engine sobre SQLite en modo `ro`: cualquier escritura falla en la propia conexión,
+    y si el fichero no existe falla en vez de crear una DB vacía."""
     uri = f"{Path(ruta_db).resolve().as_uri()}?mode=ro"
     return create_engine(
         "sqlite://",
@@ -130,21 +130,22 @@ def _buscar_jugador(session: Session, nombre: str) -> Jugador:
         if j.nombre.casefold() == buscado:
             return j
     validos = ", ".join(j.nombre for j in activos)
-    raise ToolError(f"No hay ningÃºn jugador activo llamado '{nombre.strip()}'. Jugadores activos: {validos}")
+    raise ToolError(f"No hay ningún jugador activo llamado '{nombre.strip()}'. Jugadores activos: {validos}")
 
 
 def _win_rate_pct(s: JugadorStats) -> float:
-    # Misma fÃ³rmula que el frontend: ganadas / jugadas
+    # Misma fórmula que el frontend: ganadas / jugadas
     return round(s.partidas_ganadas / s.partidas_jugadas * 100, 1) if s.partidas_jugadas else 0.0
 
 
 def _turnos_y_bolas_por_partida(
     session: Session, modalidad: Optional[str]
 ) -> dict[int, list[tuple[int, int]]]:
-    """jugador_id â†’ [(turnos, bolas sin blanca)] por partida finalizada."""
+    """jugador_id → [(turnos, bolas sin blanca)] por partida finalizada."""
     q = (
         select(Turno.jugador_id, Turno.partida_id, Turno.bolas_metidas_json)
         .join(Partida, Partida.id == Turno.partida_id)
+        .where(Turno.anulado == False)  # noqa: E712
         .where(Partida.estado == "finalizada")
     )
     if modalidad:
@@ -172,7 +173,7 @@ def _redondear(x: Optional[float]) -> Optional[float]:
 # ---------------------------------------------------------------------------
 
 def crear_servidor(engine: Engine) -> MCPServer:
-    """FactorÃ­a: los tests inyectan su engine; `main()` inyecta el de producciÃ³n."""
+    """Factoría: los tests inyectan su engine; `main()` inyecta el de producción."""
     mcp = MCPServer("billar", instructions=INSTRUCCIONES)
 
     @mcp.tool(annotations=SOLO_LECTURA)
@@ -181,12 +182,12 @@ def crear_servidor(engine: Engine) -> MCPServer:
         modalidad: Optional[Modalidad] = None,
         min_partidas: int = Field(default=5, ge=0),
     ) -> Ranking:
-        """ClasificaciÃ³n de los jugadores activos por un criterio.
+        """Clasificación de los jugadores activos por un criterio.
 
-        Usar para "Â¿quiÃ©n gana mÃ¡s?", "Â¿quiÃ©n es el mejor?", "Â¿quiÃ©n mete mÃ¡s bolas?".
+        Usar para "¿quién gana más?", "¿quién es el mejor?", "¿quién mete más bolas?".
         Criterios: win_rate (% de partidas ganadas), bolas_por_turno (media de bolas
-        metidas por turno, sin blanca) y partidas_ganadas (nÂº de victorias).
-        modalidad: bola8, bola9 o vacÃ­o para ambas. Los jugadores con menos de
+        metidas por turno, sin blanca) y partidas_ganadas (nº de victorias).
+        modalidad: bola8, bola9 o vacío para ambas. Los jugadores con menos de
         min_partidas no entran en el ranking y aparecen en por_debajo_del_minimo.
         """
         with Session(engine) as s:
@@ -220,12 +221,12 @@ def crear_servidor(engine: Engine) -> MCPServer:
 
     @mcp.tool(annotations=SOLO_LECTURA)
     def stats_jugador(nombre: str, modalidad: Optional[Modalidad] = None) -> StatsJugador:
-        """EstadÃ­sticas completas de un jugador activo, buscado por nombre (sin
-        distinguir mayÃºsculas).
+        """Estadísticas completas de un jugador activo, buscado por nombre (sin
+        distinguir mayúsculas).
 
         Usar para preguntas sobre una persona concreta: victorias, bolas, rachas, break,
-        faltas y su distribuciÃ³n de bolas por turno. modalidad: bola8, bola9 o vacÃ­o
-        para ambas. Si el nombre no existe, el error lista los nombres vÃ¡lidos.
+        faltas y su distribución de bolas por turno. modalidad: bola8, bola9 o vacío
+        para ambas. Si el nombre no existe, el error lista los nombres válidos.
         """
         with Session(engine) as s:
             st = calcular_stats(s, _buscar_jugador(s, nombre), modalidad)
@@ -257,13 +258,13 @@ def crear_servidor(engine: Engine) -> MCPServer:
 
     @mcp.tool(annotations=SOLO_LECTURA)
     def consistencia_jugadores(modalidad: Optional[Modalidad] = None) -> ResultadoConsistencia:
-        """QuiÃ©n es el jugador mÃ¡s consistente (regular) y quiÃ©n el mÃ¡s inconsistente.
+        """Quién es el jugador más consistente (regular) y quién el más inconsistente.
 
-        MÃ©trica: coeficiente de variaciÃ³n de las bolas por turno partida a partida
-        (detalle exacto en el campo definicion). Menor cv = mÃ¡s consistente. Ordena de
-        mÃ¡s a menos consistente; quien no tiene datos suficientes va a sin_clasificar
+        Métrica: coeficiente de variación de las bolas por turno partida a partida
+        (detalle exacto en el campo definicion). Menor cv = más consistente. Ordena de
+        más a menos consistente; quien no tiene datos suficientes va a sin_clasificar
         con el motivo. Mide regularidad, no nivel: alguien puede ser muy consistente
-        metiendo pocas bolas. modalidad: bola8, bola9 o vacÃ­o para ambas.
+        metiendo pocas bolas. modalidad: bola8, bola9 o vacío para ambas.
         """
         with Session(engine) as s:
             jugadores = listar_jugadores(s, incluir_inactivos=False)

@@ -77,12 +77,14 @@ def _build_resumen(
     numero: Optional[int] = None,
     torneo_info: Optional[tuple] = None,
     motivos: Optional[dict[int, MotivoFin]] = None,
+    pjs: Optional[list[PartidaJugador]] = None,   # ordenados; si se listan muchas, ya cargados
 ) -> PartidaResumen:
-    pjs = session.exec(
-        select(PartidaJugador)
-        .where(PartidaJugador.partida_id == partida.id)
-        .order_by(PartidaJugador.orden)
-    ).all()
+    if pjs is None:
+        pjs = session.exec(
+            select(PartidaJugador)
+            .where(PartidaJugador.partida_id == partida.id)
+            .order_by(PartidaJugador.orden)
+        ).all()
     eq1 = [p.jugador_id for p in pjs if p.equipo == 1]
     eq2 = [p.jugador_id for p in pjs if p.equipo == 2]
     if numero is None:
@@ -247,8 +249,11 @@ def listar_partidas(session: Session = Depends(get_session)):
     numero_map = {pid: i + 1 for i, pid in enumerate(ids_ordenados)}
     torneo_map = _build_torneo_map(session)
     motivos = motivos_fin(session, partidas)
+    pjs = defaultdict(list)
+    for pj in session.exec(select(PartidaJugador).order_by(PartidaJugador.orden)).all():
+        pjs[pj.partida_id].append(pj)
     return [
-        _build_resumen(session, p, numero_map[p.id], torneo_map.get(p.id), motivos)
+        _build_resumen(session, p, numero_map[p.id], torneo_map.get(p.id), motivos, pjs[p.id])
         for p in partidas
         if p.id in numero_map
     ]
@@ -321,7 +326,7 @@ def estado_partida(partida_id: int, session: Session = Depends(get_session)):
     if not partida:
         raise HTTPException(status_code=404, detail="Partida no encontrada")
 
-    turnos = session.exec(select(Turno).where(Turno.partida_id == partida_id)).all()
+    turnos = session.exec(select(Turno).where(Turno.partida_id == partida_id, Turno.anulado == False)).all()  # noqa: E712
     metidas: set[int] = set()
     for t in turnos:
         metidas.update(t.bolas_metidas)

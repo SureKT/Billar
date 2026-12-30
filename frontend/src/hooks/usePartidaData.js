@@ -13,26 +13,34 @@ export function usePartidaData(id, { onTurnoCamara } = {}) {
   const [loading, setLoading]       = useState(true)
   const [ultimoReload, setUltimoReload] = useState(null)
 
+  // Rachas y falta habitual salen de todo el historial: solo cambian al empezar o acabar una
+  // partida, no en cada turno
+  const statsDe = useRef(null)
+
   const reload = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true)
     try {
-      const [p, t, j, f, s, v] = await Promise.all([
+      const [p, t, j, f, v] = await Promise.all([
         api.getPartida(id),
         api.getTurnos(id),
         api.getJugadores(),
         api.getFaltas(),
-        api.getAllStats(),
         api.getTiros(id).catch(() => []),   // el vídeo es un extra: sin él la partida va igual
       ])
       setPartida(p)
       setTurnos(Array.isArray(t) ? t : [])
       setJugadores(Array.isArray(j) ? j : [])
       setFaltas(Array.isArray(f) ? f : [])
-      setStats(Array.isArray(s) ? s : [])
       setTiros(Array.isArray(v) ? v : [])
       if (p) {
         const e = await api.getEstadoPartida(id)
         setEstado(e)
+        const clave = `${id}-${p.estado}-${p.ganador_equipo}`
+        if (statsDe.current !== clave) {
+          const s = await api.getAllStats()
+          setStats(Array.isArray(s) ? s : [])
+          statsDe.current = clave
+        }
       }
       setUltimoReload(new Date())
     } catch (err) {

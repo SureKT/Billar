@@ -10,6 +10,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery'
 import { parseFecha } from '../utils/fecha'
 import { textoMotivoFin } from '../utils/motivoFin'
 import Chip from '../components/Chip'
+import { signoAura, colorAura } from '../utils/aura'
 
 function nombreJugador(id, jugadores) {
   return jugadores?.find(j => j.id === id)?.nombre ?? `#${id}`
@@ -64,6 +65,12 @@ function SesionHeader({ etiqueta, hora, count, duracion, colapsada, onClick }) {
 
 function MarcadorNoche({ sesion, jugadores, onVerJugador }) {
   const marcador = marcadorSesion(sesion.partidas, jugadores)
+  // Lo de esta noche y lo de siempre, para comparar. `version`: se repite al acabar otra partida
+  const desde = sesion.fechaInicio
+  const version = sesion.partidas.length
+  const { data: noche } = useApi(() => api.getAllStats(true, null, desde), [desde, version])
+  const { data: siempre } = useApi(() => api.getAllStats(true), [version])
+  const { data: aura } = useApi(() => api.getAura(null, desde), [desde, version])
   if (marcador.length < 2) return null
   const maxV = marcador[0].victorias
   return (
@@ -80,6 +87,11 @@ function MarcadorNoche({ sesion, jugadores, onVerJugador }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {marcador.map((m, i) => {
           const lider = m.victorias === maxV && maxV > 0
+          const hoy = noche?.find(s => s.id === m.id)
+          const media = siempre?.find(s => s.id === m.id)?.bolas_por_turno
+          const dif = hoy?.histograma_bolas_turno.some(Boolean) && media != null ? hoy.bolas_por_turno - media : 0
+          const faltas = hoy ? Math.round(hoy.faltas_por_partida * hoy.partidas_jugadas) : 0
+          const puntos = aura?.find(a => a.jugador_id === m.id)?.puntos
           return (
             <button
               key={m.id}
@@ -97,12 +109,28 @@ function MarcadorNoche({ sesion, jugadores, onVerJugador }) {
               {m.jugador
                 ? <AvatarJugador nombre={m.jugador.nombre} color={m.jugador.color} size={24} />
                 : <div style={{ width: 24, height: 24, flexShrink: 0 }} />}
-              <span style={{
-                flex: 1, minWidth: 0, fontSize: 14, fontWeight: lider ? 800 : 600,
-                color: lider ? '#fcd34d' : 'var(--text)',
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              }}>
-                {lider ? '🏆 ' : ''}{m.jugador?.nombre ?? `#${m.id}`}
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{
+                  display: 'block', fontSize: 14, fontWeight: lider ? 800 : 600,
+                  color: lider ? '#fcd34d' : 'var(--text)',
+                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                }}>
+                  {lider ? '🏆 ' : ''}{m.jugador?.nombre ?? `#${m.id}`}
+                </span>
+                {hoy && (
+                  <span style={{ display: 'block', fontSize: 11, color: 'var(--text-dim)', fontVariantNumeric: 'tabular-nums' }}>
+                    {hoy.bolas_metidas} {hoy.bolas_metidas === 1 ? 'bola' : 'bolas'}
+                    {' · '}
+                    <span title={`Bolas por turno esta noche. Su media: ${media?.toFixed(2)}`}>
+                      {hoy.bolas_por_turno.toFixed(2)}/turno
+                      {Math.abs(dif) >= 0.05 && (
+                        <span style={{ color: dif > 0 ? '#86efac' : '#fca5a5' }}> {dif > 0 ? '▲' : '▼'}{Math.abs(dif).toFixed(2)}</span>
+                      )}
+                    </span>
+                    {' · '}{faltas} {faltas === 1 ? 'falta' : 'faltas'}
+                    {!!puntos && <> · <span style={{ color: colorAura(puntos), whiteSpace: 'nowrap' }}>✨ {signoAura(puntos)}</span></>}
+                  </span>
+                )}
               </span>
               <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', flexShrink: 0 }}>
                 {m.victorias}

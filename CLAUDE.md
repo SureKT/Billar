@@ -9,6 +9,7 @@ Sin hosting, sin auth, uso en red doméstica desde móvil.
 - DB: SQLite en `billar.db` en la raíz del proyecto
 
 ## Comandos
+- Tests: `python -m pytest -q tests` (app) y, en `vision/`, `python -m pytest -q tests`. Se pasan solos en cada PR (`.github/workflows/tests.yml`)
 - Arrancar backend: `uvicorn app.main:app --reload --host 0.0.0.0 --port 8000`
 - Arrancar frontend: `cd frontend && npm run dev`
 - Build frontend: `cd frontend && npm run build` (output a `app/static/`)
@@ -71,6 +72,8 @@ Corre en el server `surehub-home` como imagen custom (build desde fuente). No es
 ## Decisiones de arquitectura
 - Frontend servido como estático desde FastAPI (un solo comando para todo; mismo binario en local y server)
 - No hay sistema de usuarios ni autenticación
+- **Turnos anulados** (`Turno.anulado`): los que quedan detrás del final al corregir uno anterior. Se conservan, pero no cuentan: toda consulta nueva de turnos para estadísticas debe filtrarlos
+- Un jugador que ya ha jugado no se borra, se desactiva
 - SQLite es suficiente — no migrar a Postgres salvo necesidad explícita
 - **1 worker uvicorn fijo** — SSE pub/sub (`app/events.py`) y detección de logros guardan estado en memoria del proceso; con 2+ workers se pierden los broadcasts
 

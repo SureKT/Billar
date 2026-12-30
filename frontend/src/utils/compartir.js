@@ -10,30 +10,33 @@ export async function captureAndShare(element, filename = 'billar') {
   })
 
   return new Promise((resolve, reject) => {
-    canvas.toBlob(async (blob) => {
+    canvas.toBlob(blob => {
       if (!blob) { reject(new Error('No se pudo generar la imagen')); return }
 
-      const file = new File([blob], `${filename}.png`, { type: 'image/png' })
-
-      if (navigator.share && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], title: 'Billar Pool' })
-          resolve('shared')
-          return
-        } catch (e) {
-          if (e.name === 'AbortError') { resolve('cancelled'); return }
-        }
-      }
-
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${filename}.png`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      resolve('downloaded')
+      compartirArchivo(blob, `${filename}.png`).then(resolve, reject)
     }, 'image/png')
   })
+}
+
+// Menú de compartir del móvil o, si no lo hay, descarga. El navegador solo da ese menú en
+// páginas https: por http se descarga siempre.
+export async function compartirArchivo(blob, nombre, texto) {
+  const file = new File([blob], nombre, { type: blob.type })
+  if (navigator.share && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Billar Pool', text: texto })
+      return 'shared'
+    } catch (e) {
+      if (e.name === 'AbortError') return 'cancelled'
+    }
+  }
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nombre
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return 'downloaded'
 }
