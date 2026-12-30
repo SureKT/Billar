@@ -10,6 +10,7 @@ from typing import Optional
 
 from app.models import Partida, PartidaJugador, Jugador, Turno, TorneoEnfrentamiento, Torneo
 from app.database import get_session
+from app.logic_fin import MotivoFin, motivos_fin
 from app.logic_logros import LogroNuevo, snapshot_logros, calcular_logros_nuevos
 from app import events
 
@@ -42,6 +43,7 @@ class PartidaResumen(BaseModel):
     fecha_fin: Optional[datetime]
     estado: str
     ganador_equipo: Optional[int]
+    motivo_fin: Optional[MotivoFin] = None   # null si sigue en curso
     equipo1_grupo: Optional[str]
     equipo2_grupo: Optional[str]
     equipo1_nombre: Optional[str] = None
@@ -73,6 +75,7 @@ def _build_resumen(
     partida: Partida,
     numero: Optional[int] = None,
     torneo_info: Optional[tuple] = None,
+    motivos: Optional[dict[int, MotivoFin]] = None,
 ) -> PartidaResumen:
     pjs = session.exec(
         select(PartidaJugador)
@@ -85,6 +88,8 @@ def _build_resumen(
         numero = session.exec(
             select(func.count(Partida.id)).where(Partida.id <= partida.id)
         ).one()
+    if motivos is None:
+        motivos = motivos_fin(session, [partida])
     return PartidaResumen(
         id=partida.id,
         numero=numero,
@@ -93,6 +98,7 @@ def _build_resumen(
         fecha_fin=partida.fecha_fin,
         estado=partida.estado,
         ganador_equipo=partida.ganador_equipo,
+        motivo_fin=motivos.get(partida.id),
         equipo1_grupo=partida.equipo1_grupo,
         equipo2_grupo=partida.equipo2_grupo,
         equipo1_nombre=partida.equipo1_nombre,
@@ -239,8 +245,9 @@ def listar_partidas(session: Session = Depends(get_session)):
     ids_ordenados = session.exec(select(Partida.id).order_by(Partida.id)).all()
     numero_map = {pid: i + 1 for i, pid in enumerate(ids_ordenados)}
     torneo_map = _build_torneo_map(session)
+    motivos = motivos_fin(session, partidas)
     return [
-        _build_resumen(session, p, numero_map[p.id], torneo_map.get(p.id))
+        _build_resumen(session, p, numero_map[p.id], torneo_map.get(p.id), motivos)
         for p in partidas
         if p.id in numero_map
     ]
