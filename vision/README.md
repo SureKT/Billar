@@ -70,6 +70,8 @@ cámara ─RTSP→ MediaMTX ─→ servicio.py ── 5 observaciones/s ──�
 | `tiros.py` | Observaciones, mapa de bolas, fases y eventos. |
 | `contacto.py` | Primera bola que toca la blanca, a 30 fps. |
 | `banda.py` | Si alguna bola llega a banda, a 15 fps. |
+| `rebotes.py` | Bandas de la blanca antes de tocar bola; bandas y tronera de cada metida, a 30 fps. |
+| `repasar_clips.py` | Lo mismo sobre los vídeos ya guardados, con dibujos para comprobarlo. |
 | `clips.py` | Fotogramas del tiro → mp4 recortado a la mesa. |
 | `servicio.py` | Directo → turnos en la app. |
 | `analizar_video.py` | Grabaciones → lista de eventos + fichas antes/después. Caché de observaciones en paralelo. |

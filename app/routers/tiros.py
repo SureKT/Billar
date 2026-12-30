@@ -67,6 +67,8 @@ class TiroCreate(BaseModel):
     toca_segura: bool = False
     antes: dict[int, tuple[float, float]] = {}
     despues: dict[int, tuple[float, float]] = {}
+    bandas_blanca: Optional[int] = None
+    entradas: dict[int, tuple[int, int]] = {}   # bola metida → bandas, tronera
 
 
 class TiroResponse(BaseModel):
@@ -139,12 +141,29 @@ def guardar_tiro(partida_id: int, datos: TiroCreate, session: Session = Depends(
     tiro.toca, tiro.toca_segura = datos.toca, datos.toca_segura
     tiro.metidas_json = json.dumps(sorted(datos.metidas))
     tiro.antes_json, tiro.despues_json = json.dumps(datos.antes), json.dumps(datos.despues)
+    tiro.bandas_blanca, tiro.entradas_json = datos.bandas_blanca, json.dumps(datos.entradas)
     session.add(tiro)
     session.commit()
     session.refresh(tiro)
     # Para el modo TV, que mueve las bolas sin esperar al vídeo; la partida no ha cambiado
     events.enviar(partida_id, json.dumps({"tiro": tiro.id}))
     return _respuesta(tiro, tiro.turno_id)
+
+
+class Rebotes(BaseModel):
+    bandas_blanca: Optional[int] = None
+    entradas: dict[int, tuple[int, int]] = {}
+
+
+@router.put("/tiros/{tiro_id}/rebotes", status_code=204)
+def guardar_rebotes(tiro_id: int, datos: Rebotes, session: Session = Depends(get_session)):
+    """Para los tiros grabados antes de que la cámara mirara las bandas (vision/repasar_clips.py)."""
+    tiro = session.get(Tiro, tiro_id)
+    if not tiro:
+        raise HTTPException(status_code=404, detail="Tiro no encontrado")
+    tiro.bandas_blanca, tiro.entradas_json = datos.bandas_blanca, json.dumps(datos.entradas)
+    session.add(tiro)
+    session.commit()
 
 
 @router.put("/tiros/{tiro_id}/clip", status_code=204)

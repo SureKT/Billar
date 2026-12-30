@@ -108,3 +108,29 @@ def test_api(client):
     assert {x["jugador_id"]: x["puntos"] for x in r} == {a: 0, b: sum(d["puntos"] for d in detalle)}
     assert client.get("/api/jugadores/aura?modalidad=bola9").json() == []
     assert client.get("/api/partidas/999/aura").status_code == 404
+
+
+# ── A banda ───────────────────────────────────────────────────────────────────
+# La foto de Gerard: una sola bola, con un directo a la tronera de abajo a la derecha (la 5)
+FOTO = {"0": [0.5, 0.5], "3": [0.8, 0.8]}
+
+
+def _ruta(bandas_blanca, entrada, mesa=FOTO):
+    pj = _partida((2, []), (1, [3]), (2, []), tiros=[(1, mesa)])
+    pj.tiros[0].bandas_blanca = bandas_blanca
+    pj.tiros[0].entradas_json = json.dumps({"3": entrada} if entrada else {})
+    return sum(p for _, _, p in _aura(pj, toca=3))
+
+
+def test_a_banda_teniendo_el_directo_da_aura_aunque_no_haya_otra_bola():
+    directo, blanca, bola, las_dos = _ruta(0, [0, 5]), _ruta(1, [0, 1]), _ruta(0, [1, 1]), _ruta(1, [1, 1])
+    assert directo == 0 < blanca == bola < las_dos
+
+
+def test_a_banda_sin_saber_la_tronera_tambien_cuenta():
+    assert _ruta(1, None) == _ruta(1, [0, 1])
+
+
+def test_a_banda_sin_directo_era_lo_que_tocaba():
+    tapada = FOTO | {"9": [0.65, 0.65]}
+    assert _ruta(1, [0, 1], tapada) == 0

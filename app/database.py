@@ -37,6 +37,8 @@ def _migrate():
             "ALTER TABLE turno ADD COLUMN faltas_ids_json TEXT NOT NULL DEFAULT '[]'",
             "ALTER TABLE partida ADD COLUMN equipo1_nombre TEXT",
             "ALTER TABLE partida ADD COLUMN equipo2_nombre TEXT",
+            "ALTER TABLE tiro ADD COLUMN bandas_blanca INTEGER",
+            "ALTER TABLE tiro ADD COLUMN entradas_json TEXT NOT NULL DEFAULT '{}'",
             "CREATE TABLE IF NOT EXISTS nombreequipo (id INTEGER PRIMARY KEY AUTOINCREMENT, jugadores_key TEXT UNIQUE NOT NULL, nombre TEXT NOT NULL)",
         ]:
             try:

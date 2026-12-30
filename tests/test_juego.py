@@ -244,3 +244,17 @@ def test_endpoint(client):
 @pytest.mark.parametrize("corte", [0.45, 0.7])
 def test_los_tramos_estan_dentro_de_la_curva(corte):
     assert probabilidad(0) < corte < probabilidad(5)
+
+
+# ── A banda ───────────────────────────────────────────────────────────────────
+
+def test_bandas_por_jugador():
+    pj = _partida((2, []), (1, [1]), (1, []), (1, [2], 1), (1, [3, 9]), (2, []),
+                  tiros=[(i, FACIL) for i in range(1, 6)])
+    for tiro, blanca, entradas in zip(pj.tiros, (1, 2, 1, 0, None),
+                                      ({"1": [0, 5]}, {}, {"2": [1, 0]}, {"3": [1, 1], "9": [1, 2]}, {})):
+        tiro.bandas_blanca, tiro.entradas_json = blanca, json.dumps(entradas)
+    j, _ = _juego(pj)
+    # La 2 fue con falta y la 9 es del rival: no cuentan como metidas
+    assert j[1]["bandas"] == {"blanca": 3, "blanca_mete": 1, "bola": 1, "seguidas": 2}
+    assert j[2]["bandas"] is None

@@ -29,6 +29,7 @@ CORR_VUELTA = 0.85       # la misma bola en su sitio (otra que pasa por allí da
 SALIDA_MAX_S = 1.0       # la blanca arranca como mucho esto después del inicio del tiro
 VEL_MAX_PX = 260         # px por fotograma a 30 fps (~11 m/s), un saque muy fuerte
 ROCE_PX = 4.0
+LENTA_PX = 40            # px por fotograma: por debajo puede ir mucho más rápido en el siguiente
 ALCANCE_PX = RADIO * 2 * 1.4   # a esta distancia o menos, la blanca pudo tocar la bola
 EMPATE_FOT = 1               # fotogramas de diferencia que se consideran empate
 
@@ -40,6 +41,8 @@ class Contacto:
     t_salida: float | None = None        # arranca la blanca
     t_contacto: float | None = None
     orden: list[tuple[int, float]] = field(default_factory=list)   # bola, segundos tras la salida
+    pista: dict[int, np.ndarray] = field(default_factory=dict, repr=False)   # fotograma → sitio de la blanca
+    i_contacto: int = 0                  # fotograma del choque
 
 
 def _recorte(img: np.ndarray, x: float, y: float, m: int) -> np.ndarray:
@@ -88,6 +91,8 @@ def primer_contacto(fotogramas: list[np.ndarray], tiempos: list[float],
     # La blanca: último fotograma en su sitio cerca del inicio del tiro. Ni el primero en que
     # falta (el taco la tapa mientras se apunta) ni el último de todos (puede volver a pasar).
     en_sitio = [i for i in np.nonzero(~fuera[0])[0] if tiempos[i] <= t_inicio + SALIDA_MAX_S]
+    # Bien vista: el taco, al pasar por el sitio ya vacío, se le parece algo
+    en_sitio = [i for i in en_sitio if medidas[0][i, 2] >= CORR_VUELTA] or en_sitio
     if not en_sitio or en_sitio[-1] >= len(fotogramas) - 2:
         return Contacto(None, segura=False)
     i0 = int(en_sitio[-1]) + 1
@@ -120,7 +125,7 @@ def primer_contacto(fotogramas: list[np.ndarray], tiempos: list[float],
         return c
     i1, c.primera, d1 = posibles[0]
     # Con la blanca emborronada vale si es la única que se mueve en ese momento
-    c.t_contacto = tiempos[i1]
+    c.t_contacto, c.pista, c.i_contacto = tiempos[i1], pista, i1
     c.segura = d1 is not None or all(i - i1 > 3 for i, n, _ in posibles[1:])
     empatadas = [n for i, n, _ in posibles if i - i1 <= EMPATE_FOT]
     if len(empatadas) > 1:
@@ -157,7 +162,7 @@ def _seguir_blanca(fotogramas, p0, i0: int, i_fin: int) -> dict[int, np.ndarray]
     for i in range(i0, min(i_fin + 1, len(fotogramas))):
         dt = i - ultimo
         espera = _rebote(pista[ultimo] + (v * dt if v is not None else 0))
-        lenta = v is None or np.hypot(*v) < 5     # sin arrancar del todo: puede salir disparada
+        lenta = v is None or np.hypot(*v) < LENTA_PX     # el primer paso visto es corto si el golpe cae a mitad de fotograma
         radio = 450.0 if lenta else 60 + 0.7 * float(np.hypot(*v)) * dt
         q = _blanca_en(fotogramas[i], tuple(espera), radio)
         if q is None:
@@ -204,7 +209,7 @@ def _blanca_en(img: np.ndarray, cerca: tuple[float, float], radio: float) -> tup
     """Centro de la blanca (mancha crema del tamaño de una bola) a menos de `radio` de un punto."""
     h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
     m = ((s < 110) & (v > 150) & (h >= 8) & (h <= 45)).astype(np.uint8)
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((17, 17), np.uint8))     # más ancho que el taco
     n, _, st, cen = cv2.connectedComponentsWithStats(m)
     mejores = [(np.hypot(cen[i][0] - cerca[0], cen[i][1] - cerca[1]), i) for i in range(1, n)
                if 600 <= st[i, cv2.CC_STAT_AREA] <= 4000]

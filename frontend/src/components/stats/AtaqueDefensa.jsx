@@ -101,6 +101,26 @@ function Punteria({ filas }) {
   )
 }
 
+const FILA_BANDAS = { display: 'grid', gridTemplateColumns: 'minmax(64px, 1.6fr) repeat(3, minmax(0, 1fr))', columnGap: 6, alignItems: 'center' }
+
+function Bandas({ filas }) {
+  return (
+    <div style={{ display: 'grid', rowGap: 8 }}>
+      <div style={{ ...FILA_BANDAS, ...cabecera, textAlign: 'right' }}>
+        <span /><span>Blanca</span><span>Y mete</span><span>Bola</span>
+      </div>
+      {filas.map(({ jugador_id, jugador, i, bandas: b }) => (
+        <div key={jugador_id} style={FILA_BANDAS}>
+          <Nombre jugador={jugador} i={i} />
+          <Celda valor={b.blanca} sub={b.blanca === 1 ? 'tiro' : 'tiros'} />
+          <Celda valor={b.blanca ? porciento(b.blanca_mete / b.blanca) : '—'} sub={`${b.blanca_mete}/${b.blanca}`} />
+          <Celda valor={b.bola} sub={`de ${b.seguidas} metidas`} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function Destacado({ emoji, titulo, record, jugador, detalle, numero, onVer }) {
   return (
     <button className="hoverable" onClick={() => onVer(record)} style={{
@@ -129,6 +149,8 @@ export default function AtaqueDefensa({ juego, jugadores, numeroPartida, onVerTi
     .sort((a, b) => (b.visitas >= VISITAS_MIN) - (a.visitas >= VISITAS_MIN) || b.balance - a.balance)
   const conCamara = filas.filter(f => f.camara)
     .sort((a, b) => (b.camara.mete - b.camara.esperado) - (a.camara.mete - a.camara.esperado))
+  const conBandas = filas.filter(f => f.bandas)
+    .sort((a, b) => (b.bandas.blanca_mete + b.bandas.bola) - (a.bandas.blanca_mete + a.bandas.bola) || b.bandas.blanca - a.bandas.blanca)
   if (!conBalance.length) return null
 
   const destacados = [
@@ -171,6 +193,18 @@ export default function AtaqueDefensa({ juego, jugadores, numeroPartida, onVerTi
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {conBandas.length > 0 && (
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, display: 'grid', gap: 12 }}>
+          <div>
+            <p style={{ fontSize: 13, fontWeight: 700 }}>A banda</p>
+            <p style={nota}>
+              «Blanca»: da en banda antes de tocar bola. «Bola»: metidas que dan en banda antes de entrar.
+            </p>
+          </div>
+          <Bandas filas={conBandas} />
         </div>
       )}
     </div>

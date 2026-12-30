@@ -27,21 +27,21 @@ import urllib.error
 import urllib.request
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import cv2
-
 import numpy as np
 
 import clips
 from analizar_video import ficha
 from banda import HZ as BANDA_HZ, Banda, Seguimiento
-from bolas import detectar_bolas
+from bolas import caracteristicas, detectar_bolas
 from contacto import Contacto, primer_contacto
 from mesa import SALIDA_ALTO, SALIDA_ANCHO, Mesa
-from tiros import MOVIDA_PX, OBS_HZ, Evento, SeguidorPartida
+from rebotes import Entrada, bandas_blanca, entradas, hacia_donde
+from tiros import MOVIDA_PX, OBS_HZ, Evento, SeguidorPartida, _es_blanca
 
 FUENTE = os.environ.get("VISION_FUENTE", "rtsp://127.0.0.1:8554/mesa")
 API = os.environ.get("VISION_API", "http://127.0.0.1:8020/api").rstrip("/")
@@ -52,6 +52,7 @@ GUARDA_S = 45.0          # vídeo reciente que se conserva (jpg en memoria, ~300
 CONTACTO_ANTES_S, CONTACTO_DESPUES_S = 0.5, 3.0
 FALTA_OBJETIVO = "No toca objetivo legal"
 FALTA_BANDA = "Falta de banda"
+ENTRADA_MAX_S = 6.0      # tras el choque, lo que tarda como mucho en entrar una bola
 HILOS_IMAGEN = 4
 CORTE_S = 0.25           # sin fotogramas este tiempo en medio de un tiro, falta un trozo de vídeo
 MOVIDA_MIN_PX = 3.0      # desplazamiento de una bola entre los dos estados que ya es haberla tocado
@@ -152,6 +153,8 @@ class Visto:
     ev: Evento
     contacto: Contacto | None = None
     banda: Banda | None = None
+    bandas_blanca: int | None = None  # antes de tocar bola
+    entradas: dict[int, Entrada] = field(default_factory=dict)   # por dónde entró cada metida
     clip: Future | None = None        # mp4 codificándose en segundo plano
     antelacion: float = 0.0           # segundos del clip antes de arrancar la blanca
     duracion: float = 0.0
@@ -256,8 +259,7 @@ def mirar_banda(ev: Evento, c: Contacto | None, tramo: list[tuple[float, np.ndar
         return Banda(None)      # señal cortada: no se sabe qué pasó mientras tanto
 
     def bolas(jpg: np.ndarray) -> list[tuple[float, float]]:
-        img = mesa.rectificar(cv2.imdecode(jpg, cv2.IMREAD_COLOR))
-        return [(b.x, b.y) for b in detectar_bolas(img)]
+        return _sitios(jpg, mesa)
 
     seg = Seguimiento()
     with ThreadPoolExecutor(HILOS_IMAGEN) as ex:
@@ -268,6 +270,30 @@ def mirar_banda(ev: Evento, c: Contacto | None, tramo: list[tuple[float, np.ndar
                 break
     a, d = ev.antes.bolas, ev.despues.bolas
     return seg.juzgar(a, {n: d[n] for n in _cambian(ev) | {0} if n in d})
+
+
+def _sitios(jpg: np.ndarray, mesa: Mesa, con_blanca: bool = True) -> list[tuple[float, float]]:
+    img = mesa.rectificar(cv2.imdecode(jpg, cv2.IMREAD_COLOR))
+    bolas = detectar_bolas(img)
+    if not con_blanca:
+        for b in bolas:
+            caracteristicas(img, b)
+        bolas = [b for b in bolas if not _es_blanca(b)]
+    return [(b.x, b.y) for b in bolas]
+
+
+def mirar_entradas(ev: Evento, c: Contacto | None, tramo: list[tuple[float, np.ndarray]], mesa: Mesa) -> dict[int, Entrada]:
+    """Tronera y bandas de cada bola metida. A la cadencia del vídeo: una bola rápida va y vuelve
+    de la banda en un par de fotogramas."""
+    if ev.saque or not set(ev.metidas) - {0} or ev.antes is None or c is None or c.t_contacto is None:
+        return {}
+    a = c.t_contacto - 0.1
+    trozo = [(t, jpg) for t, jpg in tramo if a <= t <= a + ENTRADA_MAX_S]
+    if len(trozo) < 5 or np.diff([t for t, _ in trozo]).max() > CORTE_S:
+        return {}
+    with ThreadPoolExecutor(HILOS_IMAGEN) as ex:
+        vistas = list(ex.map(lambda x: _sitios(x[1], mesa, con_blanca=False), trozo))
+    return entradas(vistas, ev.antes.bolas, ev.metidas, c.primera, hacia_donde(c, ev.antes.bolas))
 
 
 def objetivo_ilegal(ev: Evento, c: Contacto | None, grupo: str | None, objetivo: int | None = None) -> bool:
@@ -458,6 +484,8 @@ def datos_tiro(v: Visto, inicio: datetime, turno_id: int | None = None) -> dict:
         "inicio": inicio.isoformat(), "duracion": round(v.duracion, 2), "antelacion": round(v.antelacion, 2),
         "turno_id": turno_id, "saque": bool(v.ev.saque), "metidas": [int(n) for n in v.ev.metidas],
         "toca": int(c.primera) if c and c.primera is not None else None, "toca_segura": bool(c and c.segura),
+        "bandas_blanca": v.bandas_blanca,
+        "entradas": {int(n): [e.bandas, e.tronera] for n, e in v.entradas.items()},
         "antes": _posiciones(v.ev.antes), "despues": _posiciones(v.ev.despues),
     }
 
@@ -575,6 +603,14 @@ class Registrador(threading.Thread):
                     banda = mirar_banda(ev, contacto, tramo, mesa)
             except Exception:   # el tiro se registra igual, solo sin esas faltas
                 log.exception("no se pudo mirar el contacto o la banda")
+            blanca, entran = None, {}
+            try:     # aparte: es un extra, y las faltas ya están
+                if mesa is not None:
+                    blanca = bandas_blanca(contacto, ev.antes.bolas) if ev.antes else None
+                    entran = mirar_entradas(ev, contacto, tramo, mesa)
+            except Exception:
+                log.exception("no se pudieron mirar los rebotes")
+            info["rebotes"] = {"blanca": blanca, "entradas": {n: [e.bandas, e.tronera] for n, e in entran.items()}}
             if contacto is not None:
                 info["toca"] = {"primera": contacto.primera, "segura": bool(contacto.segura)}
             if banda is not None:
@@ -582,7 +618,9 @@ class Registrador(threading.Thread):
             try:
                 self.latido()     # el interruptor puede haber cambiado hace un instante
                 self._seguir()
-                info["app"] = registrar(self._visto(ev, contacto, banda, tramo, mesa), self.enlace)
+                v = self._visto(ev, contacto, banda, tramo, mesa)
+                v.bandas_blanca, v.entradas = blanca, entran
+                info["app"] = registrar(v, self.enlace)
             except (urllib.error.URLError, TimeoutError, ValueError) as e:
                 info["app"] = {"accion": "error", "detalle": str(e)}
         log.info("evento %s", json.dumps(info, ensure_ascii=False))

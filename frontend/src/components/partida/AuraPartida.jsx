@@ -62,14 +62,14 @@ export default function AuraPartida({ partida, jugadores, tiros, version }) {
                       onClick: () => navigate(`/partida/${partida.id}/video?tiro=${a.tiro_id}`),
                       'aria-label': `Ver el tiro a la ${a.bola}, turno ${a.turno}`,
                     })}
-                    title={a.tiro_id ? `${a.motivo} · turno ${a.turno}` : a.motivo}
+                    title={a.tiro_id ? `${a.motivo}${a.bandas ? ` a ${a.bandas} ${a.bandas === 1 ? 'banda' : 'bandas'}` : ''} · turno ${a.turno}` : a.motivo}
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: 4, borderRadius: 8,
                       padding: video ? '6px 9px' : '3px 8px', fontSize: 11, fontWeight: 600,
                       background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.08)', color: 'var(--text)',
                     }}
                   >
-                    {a.tiro_id ? <BolaPool numero={a.bola} size={18} /> : <>{a.motivo}{a.veces > 1 && ` ×${a.veces}`}</>}
+                    {a.tiro_id ? <><BolaPool numero={a.bola} size={18} />{a.bandas > 0 && (a.bandas === 1 ? 'banda' : `${a.bandas} bandas`)}</> : <>{a.motivo}{a.veces > 1 && ` ×${a.veces}`}</>}
                     <span style={{ color: colorAura(a.puntos), fontVariantNumeric: 'tabular-nums' }}>{signoAura(a.puntos)}</span>
                     {video && <span style={{ color: 'var(--accent)' }}>▶</span>}
                   </Etiqueta>

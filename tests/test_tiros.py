@@ -137,3 +137,11 @@ def test_eliminar_la_partida_borra_sus_clips(client, partida, tmp_path):
     client.delete(f"/api/partidas/{partida['id']}")
     assert not (tmp_path / str(partida["id"])).exists()
     assert client.get(f"/api/tiros/{t['id']}/clip").status_code == 404
+
+
+def test_apuntar_los_rebotes_de_un_tiro_ya_guardado(client):
+    from tests.test_api import _crear_partida
+    p = _crear_partida(client)["id"]
+    t = client.post(f"/api/partidas/{p}/tiros", json={"inicio": T0.isoformat(), "duracion": 8}).json()["id"]
+    assert client.put(f"/api/tiros/{t}/rebotes", json={"bandas_blanca": 1, "entradas": {"3": [1, 5]}}).status_code == 204
+    assert client.put("/api/tiros/999/rebotes", json={}).status_code == 404

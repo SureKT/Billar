@@ -38,9 +38,22 @@ def _dist_segmento(p, a, b) -> float:
     return math.dist(p, (a[0] + dx * t, a[1] + dy * t))
 
 
-@lru_cache(maxsize=20_000)
 def facilidad(posiciones_json: str, legales: tuple[int, ...]) -> float | None:
-    """Margen de error de los mejores tiros directos que hay (0 = ninguno). None sin blanca.
+    """Margen de error de los mejores tiros directos que hay (0 = ninguno). None sin blanca."""
+    tiros = _margenes(posiciones_json, legales)
+    if tiros is None:
+        return None
+    return math.log(1 + sum(sorted(tiros.values(), reverse=True)[:OPCIONES]))
+
+
+def directos(posiciones_json: str, legales: tuple[int, ...]) -> dict[tuple[int, int], float]:
+    """{(bola, tronera): facilidad} de cada tiro directo por separado."""
+    return {tiro: math.log(1 + m) for tiro, m in (_margenes(posiciones_json, legales) or {}).items()}
+
+
+@lru_cache(maxsize=20_000)
+def _margenes(posiciones_json: str, legales: tuple[int, ...]) -> dict[tuple[int, int], float] | None:
+    """{(bola, tronera): margen de error} de los tiros directos. None sin blanca.
 
     Para cada bola legal y tronera: cuánto se puede desviar el golpe y que aun así entre.
     Baja con las dos distancias y con el corte; si hay una bola en medio, no cuenta.
@@ -49,7 +62,7 @@ def facilidad(posiciones_json: str, legales: tuple[int, ...]) -> float | None:
     blanca = bolas.get(0)
     if blanca is None:
         return None
-    margenes = []
+    margenes = {}
     for n in legales:
         if n not in bolas:
             continue
@@ -70,8 +83,8 @@ def facilidad(posiciones_json: str, legales: tuple[int, ...]) -> float | None:
             if any(_dist_segmento(p, bola, tronera) < HUECO or _dist_segmento(p, blanca, golpe) < HUECO
                    for p in resto):
                 continue
-            margenes.append(1e6 * corte / (hasta * max(largo, CERCA)))
-    return math.log(1 + sum(sorted(margenes, reverse=True)[:OPCIONES]))
+            margenes[n, i] = 1e6 * corte / (hasta * max(largo, CERCA))
+    return margenes
 
 
 def probabilidad(f: float, curva: tuple[float, float] = CURVA) -> float:
