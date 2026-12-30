@@ -1,7 +1,7 @@
 """Mira los rebotes en los vídeos ya guardados de cada tiro y los compara con lo que hay en la app.
 
     python repasar_clips.py salida/ --db copia.db --clips carpeta/ [--partidas 103 104] [--procesos 6]
-                             [--guardar http://127.0.0.1:8020/api]
+                             [--guardar http://100.73.48.106:8020/api]
 
 La base solo se lee; mejor una copia. Con --guardar, apunta en la app lo que ha visto. Deja en salida/:
     rebotes.json      por tiro: bandas de la blanca, [bandas, tronera] de cada metida, primera bola
