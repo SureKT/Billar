@@ -2,7 +2,18 @@ from datetime import datetime, timezone
 from typing import Optional
 from sqlmodel import Field, SQLModel, Relationship
 from sqlalchemy import UniqueConstraint
+from functools import lru_cache
 import json
+
+
+@lru_cache(maxsize=4096)
+def _numeros(texto: str) -> tuple[int, ...]:
+    """Lista guardada en JSON. En caché: las estadísticas releen los mismos turnos muchas veces."""
+    try:
+        valor = json.loads(texto)
+    except (json.JSONDecodeError, TypeError):
+        return ()
+    return tuple(valor) if isinstance(valor, list) else ()
 
 
 class Jugador(SQLModel, table=True):
@@ -73,6 +84,9 @@ class Turno(SQLModel, table=True):
     es_respot: bool = Field(default=False)           # bola9: 9+blanca simultáneas → respot
     bolas_metidas_json: str = Field(default="[]")   # JSON list de números de bola
     faltas_ids_json: str = Field(default="[]")       # JSON list de IDs de falta (todas las del turno)
+    # Quedó detrás del final al corregir un turno anterior. No cuenta, pero se conserva: si se
+    # deshace la corrección, la partida vuelve a estar como estaba.
+    anulado: bool = Field(default=False)
 
     partida: Optional[Partida] = Relationship(back_populates="turnos")
     jugador: Optional[Jugador] = Relationship(back_populates="turnos")
@@ -80,11 +94,7 @@ class Turno(SQLModel, table=True):
 
     @property
     def bolas_metidas(self) -> list[int]:
-        try:
-            result = json.loads(self.bolas_metidas_json or "[]")
-            return result if isinstance(result, list) else []
-        except (json.JSONDecodeError, TypeError):
-            return []
+        return list(_numeros(self.bolas_metidas_json or "[]"))
 
     @bolas_metidas.setter
     def bolas_metidas(self, value: list[int]):
@@ -98,11 +108,7 @@ class Turno(SQLModel, table=True):
 
     @property
     def faltas_ids(self) -> list[int]:
-        try:
-            result = json.loads(self.faltas_ids_json or "[]")
-            return result if isinstance(result, list) else []
-        except (json.JSONDecodeError, TypeError):
-            return []
+        return list(_numeros(self.faltas_ids_json or "[]"))
 
     @faltas_ids.setter
     def faltas_ids(self, value: list[int]):

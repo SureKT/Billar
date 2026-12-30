@@ -444,3 +444,19 @@ def test_un_corte_a_medias_no_se_repite(monkeypatch):
     with pytest.raises(urllib.error.URLError):
         servicio._api("POST", "/partidas/7/turnos", {})
     assert len(intentos) == 1
+
+
+def test_si_ya_lo_ha_apuntado_alguien_se_guarda_solo_el_video(app, monkeypatch):
+    import urllib.error
+    e = servicio.Enlace()
+    app.crear(hace_s=10)
+    servicio.registrar(servicio.Visto(tiro([], saque=True)), e)
+
+    def api(metodo, ruta, datos=None):
+        if metodo == "POST" and ruta.endswith("/turnos"):
+            raise urllib.error.HTTPError(ruta, 409, "no le toca", None, None)
+        return app(metodo, ruta, datos)
+    monkeypatch.setattr(servicio, "_api", api)
+    assert servicio.registrar(servicio.Visto(tiro([3])), e)["accion"] == "ya apuntado"
+    servicio._video.submit(lambda: None).result()
+    assert app.turnos == [[]] and app.tiros[-1]["turno_id"] is None

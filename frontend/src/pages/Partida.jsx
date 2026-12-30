@@ -532,7 +532,7 @@ export default function Partida() {
             <>
               <ResultadoBanner
                 partida={partida}
-                turnos={turnos}
+                turnos={turnos.filter(t => !t.anulado)}
                 jugadores={jugadores}
                 onRevancha={revancha}
                 onRepetir={repetir}

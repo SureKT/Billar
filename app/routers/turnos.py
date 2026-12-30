@@ -3,11 +3,12 @@ from dataclasses import dataclass, field
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 from pydantic import BaseModel
 from typing import Optional
 
-from app.models import Partida, PartidaJugador, Turno, Jugador, Bola, Falta
+from app.models import Partida, PartidaJugador, Turno, Jugador, Falta
 from app.database import get_session
 from app.logic import evaluar_turno
 from app.logic_logros import LogroNuevo, snapshot_logros, calcular_logros_nuevos
@@ -101,8 +102,8 @@ def _reset_y_replay(
     """Resetea la partida al estado inicial y re-evalúa todos sus turnos en orden.
 
     - Preserva la `fecha_fin` original (no la pisa con `now()` al re-finalizar).
-    - Detiene el replay en el primer turno que finalice la partida, para que los
-      turnos posteriores no sobrescriban ganador/siguiente jugador.
+    - El primer turno que finaliza la partida la cierra: los posteriores quedan anulados
+      (no se evalúan ni cuentan en las estadísticas).
     - `saca`: quién abre la partida. Por defecto, el jugador del primer turno.
     - `reasignar` = (número, jugador): ese turno pasa a ser suyo, y los siguientes, de
       quien toque. Sin él los jugadores no se tocan, solo se dice cuáles no cuadran.
@@ -134,6 +135,9 @@ def _reset_y_replay(
 
     repaso = Repaso()
     for t in todos_turnos:
+        t.anulado = partida.estado == "finalizada"
+        if t.anulado:
+            continue
         if reasignar and t.numero == reasignar[0]:
             t.jugador_id = reasignar[1]
         elif reasignar and t.numero > reasignar[0]:
@@ -143,8 +147,6 @@ def _reset_y_replay(
         t.bola_en_mano = partida.bola_en_mano   # la da la falta del turno anterior
         _quitar_deducidas(session, t, deducidas)
         repaso.ultimo = evaluar_turno(session, partida, t)
-        if partida.estado == "finalizada":
-            break
 
     # Preservar la hora de fin original (evita corromper duración al editar).
     if partida.estado == "finalizada" and fecha_fin_original is not None:
@@ -198,6 +200,20 @@ def _proponer_reasignacion(
     return propuesta
 
 
+def _validar(session: Session, partida: Partida, jugador_id: int, bolas: list[int]) -> None:
+    """Lo que no puede pasar en ningún turno, se registre, se inserte o se corrija."""
+    if not session.get(Jugador, jugador_id):
+        raise HTTPException(status_code=404, detail="Jugador no encontrado")
+    if jugador_id not in _jugadores_de_partida(session, partida.id):
+        raise HTTPException(status_code=400, detail="Ese jugador no está en la partida")
+    if len(bolas) != len(set(bolas)):
+        raise HTTPException(status_code=400, detail="Hay una bola repetida")
+    ultima = 9 if partida.modalidad == "bola9" else 15
+    for b in bolas:
+        if not 0 <= b <= ultima:
+            raise HTTPException(status_code=400, detail=f"La bola {b} no se usa en esta partida")
+
+
 class TurnoCreate(BaseModel):
     jugador_id: int
     bolas_metidas: list[int] = []  # números de bola (0-15)
@@ -221,6 +237,7 @@ class TurnoResponse(BaseModel):
     repite: bool
     bola_en_mano: bool
     es_respot: bool = False
+    anulado: bool = False          # quedó detrás del final de la partida: no cuenta
     bolas_metidas: list[int]
     faltas_ids: list[int] = []     # todas las del turno; falta_id es la que cuenta
     # Resultado de la evaluación
@@ -254,6 +271,7 @@ def _respuesta(t: Turno, **resultado) -> TurnoResponse:
         repite=t.repite,
         bola_en_mano=t.bola_en_mano,
         es_respot=t.es_respot,
+        anulado=t.anulado,
         bolas_metidas=t.bolas_metidas,
         faltas_ids=t.faltas_ids,
         **resultado,
@@ -282,14 +300,15 @@ def registrar_turno(
         raise HTTPException(status_code=404, detail="Partida no encontrada")
     if partida.estado != "en_curso":
         raise HTTPException(status_code=400, detail="La partida ya ha finalizado")
-    if not session.get(Jugador, datos.jugador_id):
-        raise HTTPException(status_code=404, detail="Jugador no encontrado")
-
-    # Validar bolas
-    for b in datos.bolas_metidas:
-        bola = session.get(Bola, b)
-        if not bola:
-            raise HTTPException(status_code=400, detail=f"Bola {b} no existe")
+    _validar(session, partida, datos.jugador_id, datos.bolas_metidas)
+    if partida.siguiente_jugador_id is not None and datos.jugador_id != partida.siguiente_jugador_id:
+        # Casi siempre, el mismo tiro apuntado desde otro móvil o por la cámara
+        raise HTTPException(status_code=409, detail="No le toca a ese jugador: puede que el turno ya esté apuntado")
+    # A la cámara no se le exige: si antes confundió una bola, perder el turno sería peor
+    if not datos.camara:
+        ya = {b for t in partida.turnos for b in t.bolas_metidas if b != 0}
+        if repetidas := sorted(ya & set(datos.bolas_metidas)):
+            raise HTTPException(status_code=409, detail=f"La bola {repetidas[0]} ya estaba metida")
 
     # Número de turno
     ultimo = session.exec(
@@ -298,15 +317,6 @@ def registrar_turno(
         .order_by(Turno.numero.desc())
     ).first()
     numero = (ultimo.numero + 1) if ultimo else 1
-
-    # Guardia de concurrencia: si ya existe ese número de turno, hay race condition
-    if session.exec(select(Turno).where(
-        Turno.partida_id == partida_id, Turno.numero == numero
-    )).first():
-        raise HTTPException(
-            status_code=409,
-            detail="Conflicto: otro turno fue registrado simultáneamente. Recarga la partida.",
-        )
 
     # Snapshot de logros ANTES de mutar (para detectar los recién desbloqueados)
     nombres_map = _jugadores_de_partida(session, partida_id)
@@ -323,7 +333,14 @@ def registrar_turno(
     _poner_faltas(session, partida, turno, _todas(datos))
 
     session.add(turno)
-    session.flush()
+    try:
+        session.flush()
+    except IntegrityError:   # otro turno con el mismo número ha llegado a la vez
+        session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Conflicto: otro turno fue registrado simultáneamente. Recarga la partida.",
+        )
 
     resultado = evaluar_turno(session, partida, turno)
 
@@ -367,11 +384,7 @@ def insertar_turno(
     partida = session.get(Partida, partida_id)
     if not partida:
         raise HTTPException(status_code=404, detail="Partida no encontrada")
-    if not session.get(Jugador, datos.jugador_id):
-        raise HTTPException(status_code=404, detail="Jugador no encontrado")
-    for b in datos.bolas_metidas:
-        if not session.get(Bola, b):
-            raise HTTPException(status_code=400, detail=f"Bola {b} no existe")
+    _validar(session, partida, datos.jugador_id, datos.bolas_metidas)
 
     antes = _antes_de_corregir(session, partida)
 
@@ -421,10 +434,7 @@ def editar_turno(
     if not turno or turno.partida_id != partida_id:
         raise HTTPException(status_code=404, detail="Turno no encontrado")
 
-    # Validar bolas
-    for b in datos.bolas_metidas:
-        if not session.get(Bola, b):
-            raise HTTPException(status_code=400, detail=f"Bola {b} no existe")
+    _validar(session, partida, datos.jugador_id or turno.jugador_id, datos.bolas_metidas)
 
     antes = _antes_de_corregir(session, partida)
 

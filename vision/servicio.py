@@ -458,7 +458,14 @@ def _anotar(p: dict, v: Visto, enlace: Enlace) -> dict:
     if not apunta:
         guardar_tiro(p["id"], v)
         return {"accion": "sin apuntar", "partida": p["id"], "turno": datos}
-    r = _api("POST", f"/partidas/{p['id']}/turnos", datos)
+    try:
+        r = _api("POST", f"/partidas/{p['id']}/turnos", datos)
+    except urllib.error.HTTPError as e:
+        if e.code != 409:
+            raise
+        # Alguien ha apuntado este mismo tiro a mano entretanto: se guarda el vídeo y ya está
+        guardar_tiro(p["id"], v)
+        return {"accion": "ya apuntado", "partida": p["id"], "turno": datos}
     guardar_tiro(p["id"], v, r.get("id"))
     return {"accion": "registrado", "partida": p["id"], "turno": datos, "respuesta": {
         k: r.get(k) for k in ("numero", "repite", "partida_finalizada", "siguiente_jugador_id")}}

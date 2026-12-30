@@ -6,6 +6,7 @@ from sqlmodel import Session, select, func
 
 from app.models import Bola, Falta, Turno, Partida, PartidaJugador
 from app.database import get_session
+from app.servicios.fechas import FechaUTC
 
 router = APIRouter(prefix="/api", tags=["catalogos"])
 
@@ -28,7 +29,7 @@ def _contar_faltas_por_modalidad(
     q = (
         select(Turno.falta_id, func.count(Turno.id))
         .join(Partida, Turno.partida_id == Partida.id)  # type: ignore[arg-type]
-        .where(Turno.falta_id.is_not(None), Partida.modalidad == modalidad)
+        .where(Turno.falta_id.is_not(None), Turno.anulado == False, Partida.modalidad == modalidad)
     )
     if jugador_ids is not None:
         q = q.where(Turno.jugador_id.in_(jugador_ids))
@@ -46,7 +47,7 @@ def listar_bolas(session: Session = Depends(get_session)):
 @router.get("/faltas", response_model=list[FaltaConFrecuencia])
 def listar_faltas(
     jugadores: Optional[str] = Query(default=None, description="IDs separados por coma para filtrar"),
-    desde: Optional[datetime] = Query(default=None, description="Solo faltas en partidas con fecha >= desde"),
+    desde: Optional[FechaUTC] = Query(default=None, description="Solo faltas en partidas con fecha >= desde"),
     session: Session = Depends(get_session),
 ):
     faltas = session.exec(select(Falta)).all()
@@ -55,7 +56,7 @@ def listar_faltas(
     if jugadores:
         jugador_ids = [int(x) for x in jugadores.split(",") if x.strip()]
 
-    q_global = select(Turno.falta_id, func.count(Turno.id)).where(Turno.falta_id.is_not(None))
+    q_global = select(Turno.falta_id, func.count(Turno.id)).where(Turno.falta_id.is_not(None), Turno.anulado == False)  # noqa: E712
     if jugador_ids is not None:
         q_global = q_global.where(Turno.jugador_id.in_(jugador_ids))
     if desde is not None:

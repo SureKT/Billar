@@ -128,7 +128,7 @@ CATALOGO: list[LogroCatalogo] = [
     LogroCatalogo(id="en_racha",         nombre="En racha",         descripcion="Victorias consecutivas",                                          icono="🔥", niveles=NIVELES_RACHA),
     LogroCatalogo(id="artillero",        nombre="Artillero",        descripcion="Bolas metidas en total",                                          icono="🎳", niveles=NIVELES_ARTILLERO),
     LogroCatalogo(id="limpio",           nombre="Limpio",           descripcion="Ganar una partida de Bola 8 sin ninguna falta",                   icono="🧼", niveles=[],             modalidad="bola8"),
-    LogroCatalogo(id="golden_break",     nombre="Golden Break",     descripcion="Ganar metiendo la 9 en el saque",                                icono="💥", niveles=[],             modalidad="bola9"),
+    LogroCatalogo(id="golden_break",     nombre="Golden Break",     descripcion="Ganar metiendo la 8 o la 9 en el saque",                          icono="💥", niveles=[]),
     LogroCatalogo(id="relampago",        nombre="Relámpago",        descripcion="Ganar en menos de 5 minutos",                                    icono="⚡", niveles=[]),
     LogroCatalogo(id="tirador",          nombre="Tirador",          descripcion="Promedio ≥1.5 bolas/turno en una partida ganada",                icono="🎯", niveles=[]),
     LogroCatalogo(id="campeon",          nombre="Campeón",          descripcion="Ganar un torneo",                                                icono="🥇", niveles=[]),
@@ -248,21 +248,15 @@ def calcular_logros(jugador_id: int, session: Session) -> list[LogroEstado]:
     victorias = [p for p in partidas_finalizadas if p.id in victorias_set]
     derrotas  = [p for p in partidas_finalizadas if p.id not in victorias_set]
 
-    # --- Cargar turnos del jugador ---
-    mis_turnos = session.exec(
-        select(Turno).where(
-            Turno.partida_id.in_(partida_ids),
-            Turno.jugador_id == jugador_id,
-        )
+    # --- Cargar todos los turnos de sus partidas (los rivales, para Barrida, Remontada…) ---
+    todos_turnos = session.exec(
+        select(Turno).where(Turno.partida_id.in_(partida_ids), Turno.anulado == False)  # noqa: E712
     ).all()
+    mis_turnos = [t for t in todos_turnos if t.jugador_id == jugador_id]
     turnos_por_partida: dict[int, list[Turno]] = {}
     for t in mis_turnos:
         turnos_por_partida.setdefault(t.partida_id, []).append(t)
 
-    # --- Cargar TODOS los turnos (para Barrida, Blue balls, Remontada) ---
-    todos_turnos = session.exec(
-        select(Turno).where(Turno.partida_id.in_(partida_ids))
-    ).all()
     todos_turnos_por_partida: dict[int, list[Turno]] = {}
     for t in todos_turnos:
         todos_turnos_por_partida.setdefault(t.partida_id, []).append(t)
@@ -371,13 +365,11 @@ def calcular_logros(jugador_id: int, session: Session) -> list[LogroEstado]:
     if r["limpio"]:
         _pid["limpio"] = min(limpias_bola8, key=lambda p: p.fecha).id
 
-    # Golden Break: turno 1 del jugador tiene la 9, y ganó esa partida (bola9)
+    # Golden Break: ganó con la bola de la partida (8 o 9) en el saque
     golden = False
     for p in sorted(victorias, key=lambda p: p.fecha):
-        if p.modalidad != "bola9":
-            continue
         break_t = next((t for t in turnos_por_partida.get(p.id, []) if t.numero == 1), None)
-        if break_t and 9 in break_t.bolas_metidas:
+        if break_t and (9 if p.modalidad == "bola9" else 8) in break_t.bolas_metidas:
             golden = True
             _pid["golden_break"] = p.id
             break

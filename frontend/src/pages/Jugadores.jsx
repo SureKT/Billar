@@ -342,28 +342,31 @@ function JugadorCard({ j, onReload, todosStats }) {
           background: 'var(--surface2)', borderRadius: 8, padding: '12px',
           display: 'flex', flexDirection: 'column', gap: 10,
         }}>
-          {tienePartidas ? (
-            <p style={{ fontSize: '13px', color: '#fca5a5', lineHeight: 1.5 }}>
-              ¿Eliminar a <strong style={{ color: 'var(--text)' }}>{j.nombre}</strong>?{' '}
-              Tiene <strong>{j.partidas_jugadas}</strong> partida{j.partidas_jugadas > 1 ? 's' : ''}: se borrarán sus turnos y se quitará de ellas —{' '}
-              <strong>las partidas se conservan</strong> en el historial.
-            </p>
-          ) : (
-            <p style={{ fontSize: '13px', color: 'var(--text-dim)', lineHeight: 1.5 }}>
-              ¿Eliminar a <strong style={{ color: 'var(--text)' }}>{j.nombre}</strong>?{' '}
-              Sin partidas registradas, no se perderán datos.
-            </p>
-          )}
+          <p style={{ fontSize: '13px', color: 'var(--text-dim)', lineHeight: 1.5 }}>
+            {tienePartidas ? (
+              <><strong style={{ color: 'var(--text)' }}>{j.nombre}</strong> ya ha jugado: borrarlo rompería partidas de otros.
+              {activoLocal ? ' Desactívalo y dejará de salir en nuevas partidas y estadísticas.' : ' Ya está desactivado.'}</>
+            ) : (
+              <>¿Eliminar a <strong style={{ color: 'var(--text)' }}>{j.nombre}</strong>? Sin partidas registradas, no se perderán datos.</>
+            )}
+          </p>
           {error && <p style={{ fontSize: '12px', color: '#fca5a5' }}>{error}</p>}
           <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              className="btn btn-danger btn-full"
-              onClick={confirmarEliminar}
-              disabled={cargando}
-              style={{ padding: '10px' }}
-            >
-              {cargando ? 'Eliminando…' : 'Eliminar'}
-            </button>
+            {!tienePartidas ? (
+              <button
+                className="btn btn-danger btn-full" onClick={confirmarEliminar}
+                disabled={cargando} style={{ padding: '10px' }}
+              >
+                {cargando ? 'Eliminando…' : 'Eliminar'}
+              </button>
+            ) : activoLocal && (
+              <button
+                className="btn btn-primary btn-full" onClick={() => { cancelar(); toggleActivo() }}
+                style={{ padding: '10px' }}
+              >
+                Desactivar
+              </button>
+            )}
             <button
               className="btn btn-ghost btn-full"
               onClick={cancelar}

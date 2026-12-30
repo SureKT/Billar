@@ -234,7 +234,7 @@ class TestTurnosBola8:
         """Turno 2, sin grupos asignados, mete la 8 → pierde."""
         p = _crear_partida(client, "bola8")
         alice_id, _ = _ids_jugadores(client)
-        _turno(client, p["id"], alice_id, [])   # break vacío
+        _turno(client, p["id"], alice_id, [15])   # mete en el break: repite
         r = _turno(client, p["id"], alice_id, [8])
         assert r.status_code == 201
         assert r.json()["partida_finalizada"] is True
@@ -243,7 +243,7 @@ class TestTurnosBola8:
     def test_asignacion_grupos_y_victoria(self, client):
         p = _crear_partida(client, "bola8")
         alice_id, _ = _ids_jugadores(client)
-        _turno(client, p["id"], alice_id, [])          # break vacío
+        _turno(client, p["id"], alice_id, [15])        # mete en el break: repite
         _turno(client, p["id"], alice_id, [1])          # asigna lisas
         _turno(client, p["id"], alice_id, [2, 3, 4, 5, 6, 7])  # mete resto
         r = _turno(client, p["id"], alice_id, [8])     # gana
@@ -254,7 +254,7 @@ class TestTurnosBola8:
         """Scratch en turno normal → siguiente jugador recibe bola en mano."""
         p = _crear_partida(client, "bola8")
         alice_id, bob_id = _ids_jugadores(client)
-        _turno(client, p["id"], alice_id, [])          # break
+        _turno(client, p["id"], alice_id, [15])        # mete en el break: repite
         r = _turno(client, p["id"], alice_id, [0])     # scratch (auto-detectado en router)
         assert r.status_code == 201
         data = r.json()
@@ -269,20 +269,12 @@ class TestTurnosBola8:
         assert r.status_code == 400
 
     def test_conflicto_turno_duplicado(self, client):
-        """409 si se intenta registrar el mismo número de turno dos veces."""
+        """El mismo tiro apuntado desde dos móviles: el segundo se rechaza."""
         p = _crear_partida(client, "bola8")
         alice_id, _ = _ids_jugadores(client)
-        _turno(client, p["id"], alice_id, [])   # turno 1 OK
-        # Simular race: leer el estado antes de que se actualice (número sigue siendo 1)
-        # No es reproducible de forma exacta en test síncrono, pero verificamos el guard existe
-        r2 = client.post(f"/api/partidas/{p['id']}/turnos", json={
-            "jugador_id": alice_id,
-            "bolas_metidas": [],
-            "falta_id": None,
-            "bola_en_mano": False,
-        })
-        # Segundo turno registrado correctamente (número 2); no debe dar 409 aquí
-        assert r2.status_code == 201
+        assert _turno(client, p["id"], alice_id, []).status_code == 201
+        assert _turno(client, p["id"], alice_id, []).status_code == 409    # ya le toca a Bob
+        assert len(client.get(f"/api/partidas/{p['id']}/turnos").json()) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -302,7 +294,7 @@ class TestTurnosBola9:
         """9 + blanca → respot, no victoria, bola en mano."""
         p = _crear_partida(client, "bola9")
         alice_id, bob_id = _ids_jugadores(client)
-        _turno(client, p["id"], alice_id, [])   # break vacío
+        _turno(client, p["id"], alice_id, [1])   # mete en el break: repite
         r = _turno(client, p["id"], alice_id, [9, 0])
         data = r.json()
         assert data["partida_finalizada"] is False
@@ -347,7 +339,7 @@ class TestUndo:
     def test_undo_restaura_grupos(self, client):
         p = _crear_partida(client, "bola8")
         alice_id, _ = _ids_jugadores(client)
-        _turno(client, p["id"], alice_id, [])    # break vacío
+        _turno(client, p["id"], alice_id, [15])  # mete en el break: repite
         _turno(client, p["id"], alice_id, [1])   # asigna lisas
 
         partida = client.get(f"/api/partidas/{p['id']}").json()

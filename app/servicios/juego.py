@@ -12,7 +12,7 @@ def cargar_partidas(session: Session, partidas: list[Partida]) -> list[PartidaJu
     equipos, turnos, tiros = defaultdict(dict), defaultdict(list), defaultdict(list)
     for pj in session.exec(select(PartidaJugador).where(PartidaJugador.partida_id.in_(ids))).all():
         equipos[pj.partida_id][pj.jugador_id] = pj.equipo
-    for t in session.exec(select(Turno).where(Turno.partida_id.in_(ids))).all():
+    for t in session.exec(select(Turno).where(Turno.partida_id.in_(ids), Turno.anulado == False)).all():
         turnos[t.partida_id].append(t)
     for t in session.exec(select(Tiro).where(Tiro.partida_id.in_(ids))).all():
         tiros[t.partida_id].append(t)

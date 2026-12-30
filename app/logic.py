@@ -32,12 +32,16 @@ def _equipo_de_jugador(session: Session, partida_id: int, jugador_id: int) -> in
     return row.equipo if row else 1
 
 
-def _bolas_pendientes_equipo(session: Session, partida: Partida, equipo: int) -> list[int]:
+def _bolas_pendientes_equipo(session: Session, partida: Partida, equipo: int, hasta_numero: int | None = None) -> list[int]:
     grupo = partida.equipo1_grupo if equipo == 1 else partida.equipo2_grupo
     if grupo is None:
         return []
     grupo_bolas = set(range(1, 8)) if grupo == "lisas" else set(range(9, 16))
-    turnos = session.exec(select(Turno).where(Turno.partida_id == partida.id)).all()
+    query = select(Turno).where(Turno.partida_id == partida.id)
+    # En replay solo cuentan las metidas hasta el turno actual, no las futuras.
+    if hasta_numero is not None:
+        query = query.where(Turno.numero <= hasta_numero)
+    turnos = session.exec(query).all()
     metidas: set[int] = set()
     for t in turnos:
         metidas.update(t.bolas_metidas)
@@ -177,7 +181,7 @@ def _evaluar_bola8(session: Session, partida: Partida, turno: Turno) -> dict:
         else:
             # Sin falta ni blanca: gana o pierde según grupos y pendientes
             sin_grupos = partida.equipo1_grupo is None
-            pendientes = [] if sin_grupos else _bolas_pendientes_equipo(session, partida, equipo_actual)
+            pendientes = [] if sin_grupos else _bolas_pendientes_equipo(session, partida, equipo_actual, turno.numero)
             if sin_grupos or pendientes:
                 turno.falta_id = _get_falta_id(session, "Bola 8 ilegal")
                 _finalizar(partida, equipo_rival)

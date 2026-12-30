@@ -334,7 +334,7 @@ export default function HistorialTurnos({
             const editando = editandoId === t.id
             const tiro = tiroDe[t.id]
             const viendo = !!tiro && (videoId === t.id || editando)   // al corregir, el vídeo delante
-            const conFaltaRapida = faltaRapida && idx === 0 && !modoEdicion && !propuesta
+            const conFaltaRapida = faltaRapida && idx === arr.findIndex(x => !x.anulado) && !modoEdicion && !propuesta
             const poniendoFalta = conFaltaRapida && faltaId === t.id
             // En la lista invertida, arr[idx+1] es el turno cronológicamente anterior (mostrado debajo)
             const turnoAnteriorCronologico = arr[idx + 1]
@@ -344,6 +344,7 @@ export default function HistorialTurnos({
               <div className="card" ref={editando ? editorRef : null} style={{
                 padding: '10px 14px', fontSize: '13px',
                 borderLeft: `3px solid ${tColor}`,
+                opacity: t.anulado && !editando ? 0.5 : 1,
                 scrollMarginTop: 'calc(var(--nav-height) + 56px)',   // bajo la barra de edición
                 // Historiales largos (40+ turnos): el navegador omite el render
                 // de las filas fuera de viewport. contain-intrinsic-size reserva
@@ -360,6 +361,10 @@ export default function HistorialTurnos({
                     {jNombre}
                   </span>
                   <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4, alignItems: 'center' }}>
+                    {t.anulado && (
+                      <span className="badge" title="La partida acabó antes de este turno"
+                        style={{ background: 'var(--surface2)', color: 'var(--text-dim)', fontSize: '11px' }}>No cuenta</span>
+                    )}
                     {t.bola_en_mano && (
                       <span className="badge" style={{ background: '#3d2c00', color: '#fcd34d', fontSize: '11px' }}>En mano</span>
                     )}
