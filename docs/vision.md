@@ -239,6 +239,20 @@ la dirección de la bola la acierta en 55 de 56 metidas, pero en los fallos solo
   suerte); el rival no se ajusta por nivel; con las primeras 78 partidas el balance no predice al
   ganador mejor que el ataque solo (59 % frente a 60 %).
 
+## Aura
+
+Puntos por diversión (`app/logic_aura.py`), aparte de las estadísticas serias. La da **meter una bola
+teniendo otra mucho más fácil**; un tiro difícil sin alternativa no puntúa. Suman también las rachas, el
+Golden Break y la remontada; restan las faltas y perder por falta.
+
+- Solo cuenta en partidas terminadas y grabadas: en las viejas solo se verían las faltas.
+- No se guarda nada: se cambian las constantes del principio del archivo y todo se recalcula.
+- Usa la curva de dificultad de partida, sin reajustar, para que una partida ya jugada no cambie de puntos.
+- No se sabe la tronera, así que meter la fácil por la tronera difícil no se nota. Si la blanca tocó antes
+  otra bola, puntúa menos: no se distingue una combinación de la chiripa.
+- En bola 9 solo hay una bola a la que tirar: el aura de tiro sale de meter otra a través de ella.
+- **Puntos sin calibrar con tiros reales.**
+
 ## Plan de la primera prueba (uno o dos fines de semana)
 
 1. Grabar varias partidas desde arriba con el móvil, sin integración de ningún tipo.

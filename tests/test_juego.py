@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from app.logic_juego import PartidaJugada, _medir_tiros, calcular
+from app.logic_juego import PartidaJugada, medir_tiros, calcular
 from app.logic_punteria import CURVA, ajustar, facilidad, probabilidad
 from app.models import Partida, Tiro, Turno
 from tests.test_api import _crear_partida, _ids_jugadores, _turno, client_fixture  # noqa: F401  (fixture `client`)
@@ -158,7 +158,7 @@ def _mesa(blanca, **bolas):
 
 
 def _medidos(pj):
-    return [(m.turno.numero, m.facil, m.metio) for m in _medir_tiros(pj, {})]
+    return [(m.turno.numero, m.facil, m.metio) for m in medir_tiros(pj, {})]
 
 
 def test_bola9_solo_cuenta_la_mas_baja():

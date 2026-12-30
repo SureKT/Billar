@@ -35,6 +35,11 @@ def _motivo_turno(partida: Partida, turno: Turno, falta: Falta | None, gana_quie
 
 def motivos_fin(session: Session, partidas: list[Partida]) -> dict[int, MotivoFin]:
     """{partida_id: motivo} de las finalizadas. Sin entrada si sus turnos no lo explican."""
+    return {pid: motivo for pid, (_, motivo) in cierres(session, partidas).items()}
+
+
+def cierres(session: Session, partidas: list[Partida]) -> dict[int, tuple[Turno, MotivoFin]]:
+    """Como `motivos_fin`, con el turno que cerró la partida."""
     finalizadas = {p.id: p for p in partidas if p.estado == "finalizada"}
     if not finalizadas:
         return {}
@@ -42,7 +47,7 @@ def motivos_fin(session: Session, partidas: list[Partida]) -> dict[int, MotivoFi
     equipo = {(pj.partida_id, pj.jugador_id): pj.equipo
               for pj in session.exec(select(PartidaJugador).where(PartidaJugador.partida_id.in_(finalizadas))).all()}
 
-    motivos: dict[int, MotivoFin] = {}
+    motivos: dict[int, tuple[Turno, MotivoFin]] = {}
     # El primero que cierra, no el último: al corregir un turno anterior pueden quedar otros detrás.
     turnos = session.exec(
         select(Turno).where(Turno.partida_id.in_(finalizadas)).order_by(Turno.partida_id, Turno.numero)
@@ -54,5 +59,5 @@ def motivos_fin(session: Session, partidas: list[Partida]) -> dict[int, MotivoFi
         gana = equipo.get((t.partida_id, t.jugador_id)) == partida.ganador_equipo
         motivo = _motivo_turno(partida, t, faltas.get(t.falta_id), gana)
         if motivo:
-            motivos[t.partida_id] = motivo
+            motivos[t.partida_id] = (t, motivo)
     return motivos

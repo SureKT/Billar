@@ -37,6 +37,13 @@ export const api = {
     const qs = params.toString()
     return request('GET', `/jugadores/juego${qs ? `?${qs}` : ''}`)
   },
+  getAura: (modalidad = null, desde = null) => {
+    const params = new URLSearchParams()
+    if (modalidad) params.set('modalidad', modalidad)
+    if (desde) params.set('desde', desde)
+    const qs = params.toString()
+    return request('GET', `/jugadores/aura${qs ? `?${qs}` : ''}`)
+  },
   getH2H: (id) => request('GET', `/jugadores/${id}/h2h`),
   getUltimasPartidas: (id) => request('GET', `/jugadores/${id}/ultimas-partidas`),
   getTorneosJugador: (id) => request('GET', `/jugadores/${id}/torneos`),
@@ -51,6 +58,7 @@ export const api = {
   getPartidas: () => request('GET', '/partidas'),
   getPartida: (id) => request('GET', `/partidas/${id}`),
   getEstadoPartida: (id) => request('GET', `/partidas/${id}/estado`),
+  getAuraPartida: (id) => request('GET', `/partidas/${id}/aura`),
   crearPartida: (datos) => request('POST', '/partidas', datos),
   eliminarPartida: (id) => request('DELETE', `/partidas/${id}`),
   actualizarTiempos: (id, datos) => request('PATCH', `/partidas/${id}/tiempos`, datos),

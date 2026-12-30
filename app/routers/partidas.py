@@ -11,6 +11,7 @@ from typing import Optional
 from app.models import Partida, PartidaJugador, Jugador, Turno, TorneoEnfrentamiento, Torneo
 from app.database import get_session
 from app.logic_fin import MotivoFin, motivos_fin
+from app.servicios.aura import AuraDetalle, aura_partida
 from app.logic_logros import LogroNuevo, snapshot_logros, calcular_logros_nuevos
 from app import events
 
@@ -417,3 +418,12 @@ def eliminar_partida(partida_id: int, session: Session = Depends(get_session)):
         session.add(enf)
     session.delete(partida)
     session.commit()
+
+
+@router.get("/{partida_id}/aura", response_model=Optional[list[AuraDetalle]])
+def ver_aura(partida_id: int, session: Session = Depends(get_session)):
+    """Qué dio y qué quitó aura. Null si sigue en curso o no la grabó la cámara."""
+    partida = session.get(Partida, partida_id)
+    if not partida:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+    return aura_partida(session, partida)

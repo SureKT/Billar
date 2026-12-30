@@ -57,7 +57,7 @@ class _Cuenta:
     dejados: list[float] = field(default_factory=list)              # probabilidad que deja al rival
 
 
-def _visitas(pj: PartidaJugada) -> list[tuple[int, int]]:
+def visitas(pj: PartidaJugada) -> list[tuple[int, int]]:
     """(jugador, bolas propias) de cada vez que alguien va a la mesa, sin la del saque: ahí
     ni se elige tiro ni se puede defender."""
     res = []
@@ -76,12 +76,13 @@ def _asigna_grupo(t: Turno) -> bool:
 
 
 @dataclass
-class _TiroMedido:
+class TiroMedido:
     partida_id: int
     tiro: Tiro
     turno: Turno
     facil: float
     metio: bool
+    legales: tuple[int, ...]      # a las que podía tirar
 
 
 def _objetivo_bola9(pj: PartidaJugada, turno: Turno, en_mesa: set[int]) -> Optional[int]:
@@ -101,7 +102,7 @@ def _metio_bola9(turno: Turno, objetivo: int) -> bool:
     return objetivo in turno.bolas_caidas
 
 
-def _medir_tiros(pj: PartidaJugada, faltas: dict[int, str]) -> list[_TiroMedido]:
+def medir_tiros(pj: PartidaJugada, faltas: dict[int, str]) -> list[TiroMedido]:
     """Tiros grabados con lo fácil que era meter una bola legal desde donde estaban."""
     if not pj.tiros:
         return []
@@ -126,9 +127,10 @@ def _medir_tiros(pj: PartidaJugada, faltas: dict[int, str]) -> list[_TiroMedido]
                 else en_mesa - {0, 8}
             legales = legales or {8}
             metio = bool(legales & set(turno.bolas_metidas))
-        f = facilidad(tiro.antes_json, tuple(sorted(legales)))
+        legales = tuple(sorted(legales))
+        f = facilidad(tiro.antes_json, legales)
         if f is not None:
-            res.append(_TiroMedido(pj.partida.id, tiro, turno, f, metio))
+            res.append(TiroMedido(pj.partida.id, tiro, turno, f, metio, legales))
     return sorted(res, key=lambda m: m.turno.numero)
 
 
@@ -137,7 +139,7 @@ def calcular(partidas: list[PartidaJugada], contar: set[int], faltas: dict[int, 
     se ajusta con todas las de su modalidad: cuantos más tiros, más fiable, y no cambia al
     filtrar por fechas. Una por modalidad, porque en bola 9 solo hay una bola a la que tirar."""
     cuentas: dict[int, _Cuenta] = defaultdict(_Cuenta)
-    medidos = [_medir_tiros(pj, faltas) for pj in partidas]
+    medidos = [medir_tiros(pj, faltas) for pj in partidas]
     muestras = defaultdict(list)
     for pj, ms in zip(partidas, medidos):
         muestras[pj.partida.modalidad] += [(m.facil, m.metio) for m in ms]
@@ -148,8 +150,8 @@ def calcular(partidas: list[PartidaJugada], contar: set[int], faltas: dict[int, 
         if pj.partida.id not in contar:
             continue
         curva = curvas[pj.partida.modalidad]
-        visitas = _visitas(pj)
-        for v, siguiente in zip(visitas, visitas[1:] + [None]):
+        vs = visitas(pj)
+        for v, siguiente in zip(vs, vs[1:] + [None]):
             if v is None:
                 continue
             cuentas[v[0]].metidas.append(v[1])
@@ -177,7 +179,7 @@ def calcular(partidas: list[PartidaJugada], contar: set[int], faltas: dict[int, 
     }
 
 
-def _record(m: _TiroMedido, p: float) -> dict:
+def _record(m: TiroMedido, p: float) -> dict:
     return {"jugador_id": m.turno.jugador_id, "partida_id": m.partida_id, "tiro_id": m.tiro.id,
             "turno": m.turno.numero, "prob": p}
 
