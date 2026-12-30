@@ -1,10 +1,13 @@
 import { BolaPool } from './Bola'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 
 // bolasEnMesa: números que siguen en la mesa (no metidas aún)
 // grupoPropio: 'lisas' | 'rayadas' | null — para atenuar bolas del rival
 // modalidad: 'bola8' | 'bola9'
 // bolaObjetivo: número que se debe golpear primero (solo bola9)
 export default function SelectorBolas({ seleccionadas, onChange, grupoPropio, bolasEnMesa, modalidad, bolaObjetivo }) {
+  // En un móvil estrecho, algo más pequeñas: las 7 de un grupo caben en una fila
+  const size = useMediaQuery('(max-width: 379px)') ? 37 : 40
   const enMesaSet = bolasEnMesa ? new Set(bolasEnMesa) : null
 
   function isDisabled(n) {
@@ -56,7 +59,7 @@ export default function SelectorBolas({ seleccionadas, onChange, grupoPropio, bo
                   }}>
                     <BolaPool
                       numero={n}
-                      size={40}
+                      size={size}
                       seleccionada={seleccionadas.includes(n)}
                       dimmed={false}
                       metida={disabled}
@@ -94,7 +97,7 @@ export default function SelectorBolas({ seleccionadas, onChange, grupoPropio, bo
                 <div key={n} style={{ position: 'relative' }}>
                   <BolaPool
                     numero={n}
-                    size={40}
+                    size={size}
                     seleccionada={seleccionadas.includes(n)}
                     dimmed={isDimmed(n)}
                     metida={disabled}
