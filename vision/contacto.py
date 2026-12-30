@@ -40,6 +40,8 @@ class Contacto:
     t_salida: float | None = None        # arranca la blanca
     t_contacto: float | None = None
     orden: list[tuple[int, float]] = field(default_factory=list)   # bola, segundos tras la salida
+    pista: dict[int, np.ndarray] = field(default_factory=dict, repr=False)   # fotograma → sitio de la blanca
+    i_contacto: int = 0                  # fotograma del choque
 
 
 def _recorte(img: np.ndarray, x: float, y: float, m: int) -> np.ndarray:
@@ -120,7 +122,7 @@ def primer_contacto(fotogramas: list[np.ndarray], tiempos: list[float],
         return c
     i1, c.primera, d1 = posibles[0]
     # Con la blanca emborronada vale si es la única que se mueve en ese momento
-    c.t_contacto = tiempos[i1]
+    c.t_contacto, c.pista, c.i_contacto = tiempos[i1], pista, i1
     c.segura = d1 is not None or all(i - i1 > 3 for i, n, _ in posibles[1:])
     empatadas = [n for i, n, _ in posibles if i - i1 <= EMPATE_FOT]
     if len(empatadas) > 1:
