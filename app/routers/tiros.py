@@ -67,6 +67,8 @@ class TiroCreate(BaseModel):
     toca_segura: bool = False
     antes: dict[int, tuple[float, float]] = {}
     despues: dict[int, tuple[float, float]] = {}
+    bandas_blanca: Optional[int] = None
+    entradas: dict[int, tuple[int, int]] = {}   # bola metida → bandas, tronera
 
 
 class TiroResponse(BaseModel):
@@ -139,6 +141,7 @@ def guardar_tiro(partida_id: int, datos: TiroCreate, session: Session = Depends(
     tiro.toca, tiro.toca_segura = datos.toca, datos.toca_segura
     tiro.metidas_json = json.dumps(sorted(datos.metidas))
     tiro.antes_json, tiro.despues_json = json.dumps(datos.antes), json.dumps(datos.despues)
+    tiro.bandas_blanca, tiro.entradas_json = datos.bandas_blanca, json.dumps(datos.entradas)
     session.add(tiro)
     session.commit()
     session.refresh(tiro)

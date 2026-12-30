@@ -7,7 +7,7 @@ juegue.
 """
 import math
 import statistics
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Optional
@@ -55,6 +55,7 @@ class _Cuenta:
     encajadas: list[int] = field(default_factory=list)    # las del rival en la visita siguiente
     tiros: list[tuple[float, bool]] = field(default_factory=list)   # (probabilidad, metió)
     dejados: list[float] = field(default_factory=list)              # probabilidad que deja al rival
+    bandas: Counter = field(default_factory=Counter)                # ver `_contar_bandas`
 
 
 def visitas(pj: PartidaJugada) -> list[tuple[int, int]]:
@@ -134,6 +135,38 @@ def medir_tiros(pj: PartidaJugada, faltas: dict[int, str]) -> list[TiroMedido]:
     return sorted(res, key=lambda m: m.turno.numero)
 
 
+def _contar_bandas(pj: PartidaJugada, faltas: dict[int, str]) -> dict[int, Counter]:
+    """Tiros a banda por jugador.
+
+    - blanca: tocó banda antes que la primera bola. Si luego no toca ninguna no se cuenta: no se
+      distingue de fallar un tiro directo.
+    - blanca_mete: de esos, los que metieron sin falta.
+    - bola: metidas sin falta que dieron en banda antes de entrar. Solo las metidas: en un fallo no
+      se sabe si iba a banda aposta.
+    - seguidas: metidas sin falta que se siguieron hasta la tronera, para poder dar el porcentaje.
+    """
+    por_id = {t.id: t for t in pj.turnos}
+    parejas = emparejar(pj.tiros, pj.turnos, faltas) if pj.tiros else {}
+    res = defaultdict(Counter)
+    for tiro in pj.tiros:
+        turno = por_id.get(parejas.get(tiro.id))
+        if turno is None or turno.numero == 1:
+            continue
+        c = res[turno.jugador_id]
+        propias = bolas_propias(turno.bolas_metidas, pj.partida.modalidad, pj.grupo(turno.jugador_id),
+                                pj.partida.ganador_equipo == pj.equipos.get(turno.jugador_id))
+        limpio = turno.falta_id is None
+        if tiro.bandas_blanca:
+            c["blanca"] += 1
+            c["blanca_mete"] += limpio and propias > 0
+        if limpio:
+            suyas = [b for n, (b, _) in tiro.entradas.items() if n in turno.bolas_metidas and bolas_propias(
+                [n], pj.partida.modalidad, pj.grupo(turno.jugador_id), True)]
+            c["seguidas"] += len(suyas)
+            c["bola"] += sum(b > 0 for b in suyas)
+    return res
+
+
 def calcular(partidas: list[PartidaJugada], contar: set[int], faltas: dict[int, str]) -> dict:
     """Ataque y defensa por jugador en las partidas con id en `contar`. La curva de dificultad
     se ajusta con todas las de su modalidad: cuantos más tiros, más fiable, y no cambia al
@@ -150,6 +183,8 @@ def calcular(partidas: list[PartidaJugada], contar: set[int], faltas: dict[int, 
         if pj.partida.id not in contar:
             continue
         curva = curvas[pj.partida.modalidad]
+        for jugador, n in _contar_bandas(pj, faltas).items():
+            cuentas[jugador].bandas.update(n)
         vs = visitas(pj)
         for v, siguiente in zip(vs, vs[1:] + [None]):
             if v is None:
@@ -187,7 +222,9 @@ def _record(m: TiroMedido, p: float) -> dict:
 def _resumen(jugador_id: int, c: _Cuenta) -> dict:
     ataque = round(statistics.fmean(c.metidas), 2)
     res = {"jugador_id": jugador_id, "visitas": len(c.metidas), "ataque": ataque,
-           "encaja": None, "balance": None, "margen": None, "camara": None}
+           "encaja": None, "balance": None, "margen": None, "camara": None, "bandas": None}
+    if c.bandas["blanca"] or c.bandas["seguidas"]:
+        res["bandas"] = {k: c.bandas[k] for k in ("blanca", "blanca_mete", "bola", "seguidas")}
     if c.encajadas:
         res["encaja"] = round(statistics.fmean(c.encajadas), 2)
         res["balance"] = round(ataque - res["encaja"], 2)    # que cuadre con lo que se ve

@@ -20,7 +20,7 @@ from mesa import SALIDA_ALTO, SALIDA_ANCHO
 
 VUELVE_PX = 15.0        # lo que tiene que acercarse y luego alejarse
 LLEGA_PX = REBOTE_PX + 12.0
-BOCA_PX = 110.0         # dar en la boca de la tronera por la que entra no es ir a banda
+BOCA_PX = 130.0         # dar en la boca de la tronera por la que entra no es ir a banda
 ENTRA_PX = 48.0         # lo que se puede desviar del agujero la recta que traía al perderla
 ULTIMA_PX = 260.0       # más lejos de la tronera que esto no se sabe por dónde entró
 SALTO_MAX = 5           # fotogramas seguidos sin ver la blanca: pudo pasar de todo

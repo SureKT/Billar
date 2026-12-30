@@ -17,6 +17,7 @@ class AuraDetalle(BaseModel):
     turno: Optional[int] = None
     tiro_id: Optional[int] = None    # el tiro que la dio, para ver su vídeo
     bola: Optional[int] = None
+    bandas: int = 0                  # de la blanca antes de tocarla y de la bola antes de entrar
 
 
 class AuraTiro(BaseModel):
@@ -24,6 +25,7 @@ class AuraTiro(BaseModel):
     tiro_id: int
     turno: int
     bola: int
+    bandas: int = 0
     puntos: int
 
 

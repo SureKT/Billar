@@ -131,6 +131,11 @@ class Tiro(SQLModel, table=True):
     antes_json: str = Field(default="{}")
     despues_json: str = Field(default="{}")
     clip: bool = Field(default=False)      # ya hay vídeo en disco
+    # Bandas que tocó la blanca antes de la primera bola. Null: no tocó bola o no se vio bien
+    bandas_blanca: Optional[int] = Field(default=None)
+    # {bola metida: [bandas que tocó, tronera]}, solo las que se siguieron hasta el final
+    # (tronera: índice en logic_punteria.TRONERAS)
+    entradas_json: str = Field(default="{}")
 
     @property
     def metidas(self) -> list[int]:
@@ -139,6 +144,10 @@ class Tiro(SQLModel, table=True):
     @property
     def antes(self) -> dict[str, list[float]]:
         return json.loads(self.antes_json or "{}")
+
+    @property
+    def entradas(self) -> dict[int, tuple[int, int]]:
+        return {int(n): tuple(e) for n, e in json.loads(self.entradas_json or "{}").items()}
 
 
 class Camara(SQLModel, table=True):

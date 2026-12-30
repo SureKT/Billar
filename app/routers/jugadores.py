@@ -88,6 +88,13 @@ class JuegoCamara(BaseModel):
     dejados: int = 0
 
 
+class JuegoBandas(BaseModel):
+    blanca: int             # tiros en que la blanca dio en banda antes de tocar bola
+    blanca_mete: int        # de esos, los que metieron
+    bola: int               # metidas que dieron en banda antes de entrar
+    seguidas: int           # metidas que la cámara siguió hasta la tronera
+
+
 class JuegoJugador(BaseModel):
     jugador_id: int
     visitas: int
@@ -96,6 +103,7 @@ class JuegoJugador(BaseModel):
     balance: Optional[float] = None   # ataque − encaja
     margen: Optional[float] = None    # un balance menor que esto puede ser suerte
     camara: Optional[JuegoCamara] = None
+    bandas: Optional[JuegoBandas] = None
 
 
 class JuegoRecord(BaseModel):

@@ -1,7 +1,7 @@
 """Aura: puntos por diversión, aparte de las estadísticas serias.
 
-La da complicarse la vida y que salga bien: meter una bola teniendo otra mucho más fácil. Un tiro
-difícil sin alternativa no es aura, es lo que tocaba. Alrededor van unos pocos extras y las faltas,
+La da complicarse la vida y que salga bien: meter una bola teniendo otra mucho más fácil, o la misma
+a banda teniendo el directo. Un tiro difícil sin alternativa no es aura, es lo que tocaba. Alrededor van unos pocos extras y las faltas,
 que la quitan.
 
 Todo lo que se puede ajustar está en las constantes de aquí debajo. No se guarda nada: al
@@ -14,7 +14,7 @@ from typing import Optional
 
 from app.logic_fin import MotivoFin
 from app.logic_juego import LISAS, RAYADAS, PartidaJugada, TiroMedido, medir_tiros, visitas
-from app.logic_punteria import facilidad, probabilidad
+from app.logic_punteria import directos, facilidad, probabilidad
 from app.models import Turno
 
 # ── Tiros ─────────────────────────────────────────────────────────────────────
@@ -23,6 +23,9 @@ VENTAJA_MIN = 0.15     # diferencia de probabilidad desde la que el tiro es inne
 # Topes: sin tiro directo la fórmula dice «imposible», pero pudo ser a banda, combinación o suerte
 PROB_MIN = 0.20
 PROB_COMBINACION = 0.40    # la blanca tocó antes otra bola: no se distingue de la chiripa
+# A banda, sumando las de la blanca antes de tocar la bola y las de la bola antes de entrar
+PROB_BANDAS = (0.10, 0.05, 0.02)   # lo que entra con 1, 2 y 3 o más (a ojo)
+BANDA = 150                # además, por cada una, si había un directo mejor
 
 # ── Extras ────────────────────────────────────────────────────────────────────
 RACHA_MIN, RACHA, RACHA_EXTRA = 4, 100, 50     # bolas en una visita; puntos; por cada una más
@@ -49,6 +52,7 @@ class Aura:
     turno: Optional[int] = None      # número del turno
     tiro_id: Optional[int] = None    # solo en los tiros
     bola: Optional[int] = None
+    bandas: int = 0
 
 
 def _tiro_innecesario(m: TiroMedido, modalidad: str) -> Optional[Aura]:
@@ -64,6 +68,8 @@ def _tiro_innecesario(m: TiroMedido, modalidad: str) -> Optional[Aura]:
     toca = m.tiro.toca if m.tiro.toca_segura else None
     if toca in metidas:
         metidas = [toca]           # las demás cayeron de paso
+    if toca in metidas and (toca in m.tiro.entradas or m.tiro.bandas_blanca):
+        return _por_ruta(m, toca)
     if metidas:
         # Entre varias, la más fácil: ante la duda, sin aura de regalo
         bola = max(metidas, key=prob)
@@ -79,6 +85,23 @@ def _tiro_innecesario(m: TiroMedido, modalidad: str) -> Optional[Aura]:
         return None
     return Aura(m.turno.jugador_id, "Tiro innecesario", round(TIRO * ventaja / 10) * 10,
                 m.turno.numero, m.tiro.id, bola)
+
+
+def _por_ruta(m: TiroMedido, bola: int) -> Optional[Aura]:
+    """Se vio por dónde entró o que fue a banda: se compara ese tiro con el directo más fácil, aunque sea a la misma
+    bola. Tronera a tronera en los dos lados: juntar las de una bola la haría parecer más fácil."""
+    en_bola, tronera = m.tiro.entradas.get(bola, (0, None))
+    bandas = en_bola + (m.tiro.bandas_blanca or 0)
+    prob = {tiro: probabilidad(f) for tiro, f in directos(m.tiro.antes_json, m.legales).items()}
+    if bandas:
+        p = PROB_BANDAS[min(bandas, len(PROB_BANDAS)) - 1]
+    else:
+        p = max(prob.get((bola, tronera), 0), PROB_MIN)
+    ventaja = max(prob.values(), default=0) - p
+    if ventaja < VENTAJA_MIN:
+        return None
+    return Aura(m.turno.jugador_id, "Tiro innecesario", round(TIRO * ventaja / 10) * 10 + BANDA * bandas,
+                m.turno.numero, m.tiro.id, bola, bandas)
 
 
 def _remontada(pj: PartidaJugada) -> bool:
@@ -133,7 +156,7 @@ def ranking(partidas: list[tuple[int, list[int], list[Aura]]]) -> list[dict]:
             puntos[a.jugador_id] += a.puntos
             if a.tiro_id and (a.jugador_id not in mejor or a.puntos > mejor[a.jugador_id]["puntos"]):
                 mejor[a.jugador_id] = {"partida_id": partida_id, "tiro_id": a.tiro_id, "turno": a.turno,
-                                       "bola": a.bola, "puntos": a.puntos}
+                                       "bola": a.bola, "bandas": a.bandas, "puntos": a.puntos}
     return sorted(({"jugador_id": j, "puntos": puntos[j], "titulo": titulo(puntos[j]), "partidas": n,
                     "mejor_tiro": mejor.get(j)} for j, n in jugadas.items()),
                   key=lambda r: -r["puntos"])
