@@ -86,8 +86,8 @@ function ModoBola8({ abiertas }) {
         <Regla label="✓">
           Si no metes nada, el turno pasa al rival.
         </Regla>
-        <Regla label="✗">
-          Si metes la bola 8 en el saque → <strong>pierdes la partida</strong>.
+        <Regla label="✓">
+          Si metes la bola 8 en el saque → <strong>Golden Break, ganas</strong>. Si entra también la blanca, pierdes.
         </Regla>
         <Regla label="⚡">
           Falta en el saque → bola en mano para el rival (sin asignación de grupos).
@@ -139,7 +139,7 @@ function ModoBola8({ abiertas }) {
           ['Metes la 8 con pendientes de tu grupo', 'Pierdes'],
           ['Metes la 8 + cualquier falta', 'Pierdes'],
           ['Metes la 8 + blanca en mismo turno', 'Pierdes'],
-          ['Metes la 8 en el saque', 'Pierdes'],
+          ['Metes la 8 en el saque (sin la blanca)', 'Ganas'],
           ['Falta "Bola 8 ilegal"', 'Pierdes'],
           ['Tres faltas consecutivas del equipo', 'Pierdes'],
         ]} />
