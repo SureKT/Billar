@@ -2,6 +2,7 @@ import { useState } from 'react'
 import SharePreview from '../SharePreview'
 import ShareCardPartida from '../ShareCardPartida'
 import { parseFecha } from '../../utils/fecha'
+import { motivoBajoGanador } from '../../utils/motivoFin'
 
 function ShareIcon() {
   return (
@@ -94,9 +95,15 @@ export default function ResultadoBanner({ partida, turnos, jugadores, onRevancha
         <p style={{ fontSize: '14px', color: 'var(--text-dim)', marginTop: 4 }}>
           {ganadores.map(jid => nombre(jid, jugadores)).join(', ')}
         </p>
-        {partida.fecha_fin && (
+        {(partida.motivo_fin || partida.fecha_fin) && (
           <p style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: 6 }}>
-            ⏱ {duracion(partida.fecha, partida.fecha_fin)}
+            {partida.motivo_fin && (
+              <span style={{ fontWeight: 700, color: partida.motivo_fin.por_falta ? '#fca5a5' : 'var(--text)' }}>
+                {motivoBajoGanador(partida.motivo_fin)}
+              </span>
+            )}
+            {partida.motivo_fin && partida.fecha_fin && ' · '}
+            {partida.fecha_fin && <span style={{ whiteSpace: 'nowrap' }}>⏱ {duracion(partida.fecha, partida.fecha_fin)}</span>}
           </p>
         )}
       </div>

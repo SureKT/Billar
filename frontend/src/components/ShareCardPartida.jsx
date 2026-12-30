@@ -1,4 +1,5 @@
 import { parseFecha } from '../utils/fecha'
+import { motivoBajoGanador } from '../utils/motivoFin'
 
 // Explicit colors — no CSS variables (html2canvas compatibility)
 const BG = '#0f172a'
@@ -77,9 +78,15 @@ export default function ShareCardPartida({ partida, turnos, jugadores }) {
         <div style={{ fontSize: 13, color: playerColor(ganadores[0], partida, jugadores) }}>
           {ganadores.map(jid => nombre(jid, jugadores)).join(' · ')}
         </div>
-        {partida.fecha_fin && (
+        {(partida.motivo_fin || partida.fecha_fin) && (
           <div style={{ fontSize: 12, color: DIM, marginTop: 8 }}>
-            ⏱ {duracion(partida.fecha, partida.fecha_fin)}
+            {partida.motivo_fin && (
+              <span style={{ fontWeight: 700, color: partida.motivo_fin.por_falta ? '#fca5a5' : TEXT }}>
+                {motivoBajoGanador(partida.motivo_fin)}
+              </span>
+            )}
+            {partida.motivo_fin && partida.fecha_fin && ' · '}
+            {partida.fecha_fin && `⏱ ${duracion(partida.fecha, partida.fecha_fin)}`}
           </div>
         )}
       </div>

@@ -8,6 +8,7 @@ import AvatarJugador from '../components/AvatarJugador'
 import { agruparPorSesion, marcadorSesion, duracionSesion } from '../utils/sesiones'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { parseFecha } from '../utils/fecha'
+import { textoMotivoFin } from '../utils/motivoFin'
 import Chip from '../components/Chip'
 
 function nombreJugador(id, jugadores) {
@@ -343,6 +344,7 @@ function PartidaCard({ p, jugadores, onClick, continuar = false, horizontal = fa
           </div>
           {finalizada && p.fecha_fin && (
             <span style={{ fontSize: '11px', color: 'var(--text-dim)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+              {p.motivo_fin && `${textoMotivoFin(p.motivo_fin)} · `}
               {duracionMin(p.fecha, p.fecha_fin) && `⏱ ${duracionMin(p.fecha, p.fecha_fin)} · `}
               {parseFecha(p.fecha_fin).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
             </span>
@@ -423,6 +425,7 @@ function PartidaCard({ p, jugadores, onClick, continuar = false, horizontal = fa
       )}
       {finalizada && p.fecha_fin && (
         <p style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: 4 }}>
+          {p.motivo_fin && `${textoMotivoFin(p.motivo_fin)} · `}
           {duracionMin(p.fecha, p.fecha_fin) && `⏱ ${duracionMin(p.fecha, p.fecha_fin)} · `}
           Fin: {parseFecha(p.fecha_fin).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
         </p>

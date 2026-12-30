@@ -122,7 +122,7 @@ Ninguna requiere cambio de modelo de datos (todo calculable desde tablas existen
 | Número de turnos | 🔵 | Partida (historial) | len(turnos) |
 | Bolas metidas por equipo | 🔵 | Partida (ResultadoBanner) | post-fin |
 | Faltas por equipo | 🔵 | Partida (ResultadoBanner) | post-fin |
-| Cómo terminó (8 válida / 8 ilegal / 3 faltas) | 🔵 | Partida, Inicio (PartidaCard) | último turno → falta |
+| Cómo terminó (8 válida / 8 ilegal / 3 faltas) | ✅ | Partida, Inicio (PartidaCard) | `logic_fin.py`: primer turno que cierra. También 9 válida, Golden Break y tronera incorrecta |
 | Turno número en el que se terminó | 🔵 | Partida (curiosidades) | last turno.numero |
 | Bolas en break y quién rompió | 🔵 | Partida (historial) | turno.numero==1 |
 | Bola en mano recibida (cuántas veces) | 🔵 | Partida | count turnos.bola_en_mano |
@@ -220,7 +220,6 @@ Ninguna requiere cambio de modelo de datos (todo calculable desde tablas existen
 
 ### Partida.jsx (ResultadoBanner)
 **Prioridad media:**
-- Cómo terminó (8 válida / 8 ilegal / 3 faltas)
 - Bolas por equipo en esa partida
 
 ---
@@ -229,9 +228,9 @@ Ninguna requiere cambio de modelo de datos (todo calculable desde tablas existen
 
 | Estado | Cantidad aproximada |
 |---|---|
-| ✅ Implementadas | 28 |
+| ✅ Implementadas | 29 |
 | ⚠️ Parcialmente implementadas | 5 |
-| 🔵 Calculables pendientes | 72 |
+| 🔵 Calculables pendientes | 71 |
 | **Total** | **~105** |
 
 Todas las `🔵` son calculables sin ALTER TABLE — solo lógica sobre las tablas existentes.
