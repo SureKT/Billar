@@ -226,10 +226,15 @@ la dirección de la bola la acierta en 55 de 56 metidas, pero en los fallos solo
 - **Ataque / deja / balance** (`app/logic_juego.py`, con todos los turnos, haya cámara o no):
   bolas propias por visita a la mesa, bolas que saca el rival en la visita siguiente, y la resta.
   Quien defiende no sale peor por meter menos. La visita del saque no cuenta.
-- **Dificultad** (`app/logic_punteria.py`, solo con cámara y en bola 8): margen de error de los
+- **Dificultad** (`app/logic_punteria.py`, solo con cámara): margen de error de los
   tres mejores tiros directos que hay desde las posiciones `antes`, pasado a probabilidad con una
   curva que se reajusta sola con los tiros guardados. Dejando fuera cada partida: 36 % metidos
-  donde preveía difícil, 50 % en medio y 85 % en fácil.
+  donde preveía difícil, 50 % en medio y 85 % en fácil (medido en bola 8).
+- **Dificultad en bola 9**: solo se mira la más baja de la mesa, y solo si la cámara y los turnos
+  coinciden en cuál es. La 9 metida con falta sigue en la mesa. Sin falta cuenta como metido
+  cualquier bola (combinaciones); con falta, solo la más baja. Lleva su propia curva, que parte de la
+  de bola 8: así no se mueven los datos de bola 8. **Sin validar con tiros reales.** Las
+  combinaciones no suman facilidad, solo los tiros directos.
 - Limitaciones: con pocos tiros es orientativo (por eso solo hay color si la diferencia supera la
   suerte); el rival no se ajusta por nivel; con las primeras 78 partidas el balance no predice al
   ganador mejor que el ataque solo (59 % frente a 60 %).

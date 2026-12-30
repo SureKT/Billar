@@ -17,6 +17,7 @@ from app.logic_tiros import emparejar
 from app.models import Partida, Tiro, Turno
 
 LISAS, RAYADAS = range(1, 8), range(9, 16)
+BOLA9 = range(1, 10)
 SUERTE = 2      # errores típicos: una diferencia menor puede ser casualidad
 
 
@@ -83,10 +84,28 @@ class _TiroMedido:
     metio: bool
 
 
+def _objetivo_bola9(pj: PartidaJugada, turno: Turno, en_mesa: set[int]) -> Optional[int]:
+    """La más baja de la mesa, si coinciden lo que ve la cámara y lo apuntado. Si no, alguien se
+    ha equivocado y no se sabe quién: None. La 9 metida con falta no está en `bolas_metidas`,
+    así que sigue contando como en la mesa."""
+    metidas = {b for t in pj.turnos if t.numero < turno.numero for b in t.bolas_metidas}
+    apuntada = min(set(BOLA9) - metidas, default=None)
+    return apuntada if apuntada == min(en_mesa & set(BOLA9), default=None) else None
+
+
+def _metio_bola9(turno: Turno, objetivo: int) -> bool:
+    """Tocando primero la más baja vale cualquiera que entre (combinación, carambola). Con falta
+    solo cuenta la que había que tirar, como en bola 8, aunque sea la 9 y vuelva a la mesa."""
+    if turno.falta_id is None:
+        return any(b in BOLA9 for b in turno.bolas_metidas)
+    return objetivo in turno.bolas_caidas
+
+
 def _medir_tiros(pj: PartidaJugada, faltas: dict[int, str]) -> list[_TiroMedido]:
-    """Tiros grabados con lo fácil que era meter una bola legal desde donde estaban. Bola 8."""
-    if pj.partida.modalidad != "bola8" or not pj.tiros:
+    """Tiros grabados con lo fácil que era meter una bola legal desde donde estaban."""
+    if not pj.tiros:
         return []
+    bola9 = pj.partida.modalidad == "bola9"
     por_id = {t.id: t for t in pj.turnos}
     parejas = emparejar(pj.tiros, pj.turnos, faltas)
     asignado_en = next((t.numero for t in pj.turnos if _asigna_grupo(t)), math.inf)
@@ -96,27 +115,39 @@ def _medir_tiros(pj: PartidaJugada, faltas: dict[int, str]) -> list[_TiroMedido]
         if turno is None or turno.numero == 1:
             continue
         en_mesa = {int(n) for n in tiro.antes}
-        grupo = pj.grupo(turno.jugador_id) if turno.numero > asignado_en else None
-        legales = {n for n in en_mesa if n in (LISAS if grupo == "lisas" else RAYADAS)} if grupo \
-            else en_mesa - {0, 8}
-        legales = legales or {8}
+        if bola9:
+            objetivo = _objetivo_bola9(pj, turno, en_mesa)
+            if objetivo is None:
+                continue
+            legales, metio = {objetivo}, _metio_bola9(turno, objetivo)
+        else:
+            grupo = pj.grupo(turno.jugador_id) if turno.numero > asignado_en else None
+            legales = {n for n in en_mesa if n in (LISAS if grupo == "lisas" else RAYADAS)} if grupo \
+                else en_mesa - {0, 8}
+            legales = legales or {8}
+            metio = bool(legales & set(turno.bolas_metidas))
         f = facilidad(tiro.antes_json, tuple(sorted(legales)))
         if f is not None:
-            res.append(_TiroMedido(pj.partida.id, tiro, turno, f, bool(legales & set(turno.bolas_metidas))))
+            res.append(_TiroMedido(pj.partida.id, tiro, turno, f, metio))
     return sorted(res, key=lambda m: m.turno.numero)
 
 
 def calcular(partidas: list[PartidaJugada], contar: set[int], faltas: dict[int, str]) -> dict:
     """Ataque y defensa por jugador en las partidas con id en `contar`. La curva de dificultad
-    se ajusta con todas: cuantos más tiros, más fiable, y no cambia al filtrar por fechas."""
+    se ajusta con todas las de su modalidad: cuantos más tiros, más fiable, y no cambia al
+    filtrar por fechas. Una por modalidad, porque en bola 9 solo hay una bola a la que tirar."""
     cuentas: dict[int, _Cuenta] = defaultdict(_Cuenta)
     medidos = [_medir_tiros(pj, faltas) for pj in partidas]
-    curva = ajustar([(m.facil, m.metio) for ms in medidos for m in ms])
+    muestras = defaultdict(list)
+    for pj, ms in zip(partidas, medidos):
+        muestras[pj.partida.modalidad] += [(m.facil, m.metio) for m in ms]
+    curvas = {modalidad: ajustar(ms) for modalidad, ms in muestras.items()}
     dificil = defensa = None
 
     for pj, ms in zip(partidas, medidos):
         if pj.partida.id not in contar:
             continue
+        curva = curvas[pj.partida.modalidad]
         visitas = _visitas(pj)
         for v, siguiente in zip(visitas, visitas[1:] + [None]):
             if v is None:

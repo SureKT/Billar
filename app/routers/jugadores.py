@@ -359,7 +359,7 @@ def stats_todos(
 
 class JuegoCamara(BaseModel):
     tiros: int
-    mete: float             # fracción de tiros en los que metió una bola legal
+    mete: float             # fracción de tiros en los que metió (bola legal; en bola 9, cualquiera sin falta)
     esperado: float         # la que saca el grupo de media desde esas mismas posiciones
     margen: float           # si `mete` − `esperado` no lo supera, puede ser suerte
     tramos: list[list[int]]           # [metidos, tirados] en fáciles, medios y difíciles

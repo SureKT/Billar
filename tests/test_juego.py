@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from app.logic_juego import PartidaJugada, calcular
+from app.logic_juego import PartidaJugada, _medir_tiros, calcular
 from app.logic_punteria import CURVA, ajustar, facilidad, probabilidad
 from app.models import Partida, Tiro, Turno
 from tests.test_api import _crear_partida, _ids_jugadores, _turno, client_fixture  # noqa: F401  (fixture `client`)
@@ -110,6 +110,13 @@ def test_la_curva_se_acerca_a_los_datos_poco_a_poco():
     assert muchos < pocos < probabilidad(2.5)
 
 
+def test_la_curva_aguanta_datos_muy_distintos_a_la_de_partida():
+    # Meter mucho sin tiro directo (combinaciones) hacía divergir el ajuste
+    muestras = [(0.0, i % 5 < 3) for i in range(160)] + [(0.5 + i % 5, i % 5 < 3) for i in range(40)]
+    curva = ajustar(muestras)
+    assert probabilidad(0, curva) == pytest.approx(0.6, abs=0.1)
+
+
 # ── Con cámara ────────────────────────────────────────────────────────────────
 
 FACIL = {"0": [0.25, 0.15], "1": [0.15, 0.09], "9": [0.15, 0.09]}
@@ -138,11 +145,82 @@ def test_una_falta_no_es_buena_defensa():
     assert r["mejor_defensa"] is None
 
 
-def test_bola9_no_mide_dificultad():
-    pj = _con_camara()
-    pj.partida.modalidad = "bola9"
-    j, r = _juego(pj)
-    assert j[1]["camara"] is None and r["tiro_dificil"] is None
+# ── Con cámara, bola 9 ────────────────────────────────────────────────────────
+
+def _bola9(*turnos, tiros, **kw):
+    return _partida(*turnos, modalidad="bola9", tiros=tiros, **kw)
+
+
+def _mesa(blanca, **bolas):
+    """Las 9 en la mesa menos las que se pasan como None."""
+    pos = {str(n): [0.5, 0.3 + 0.05 * n] for n in range(1, 10)} | {k[1:]: v for k, v in bolas.items()}
+    return {"0": blanca} | {k: v for k, v in pos.items() if v is not None}
+
+
+def _medidos(pj):
+    return [(m.turno.numero, m.facil, m.metio) for m in _medir_tiros(pj, {})]
+
+
+def test_bola9_solo_cuenta_la_mas_baja():
+    # La 5 está regalada, pero hay que tirar a la 1
+    mesa = _mesa([0.25, 0.15], b5=[0.15, 0.09], b1=[0.5, 0.95])
+    [(_, facil, _)] = _medidos(_bola9((2, []), (1, []), tiros=[(1, mesa)]))
+    assert facil == facilidad(json.dumps(mesa), (1,)) < facilidad(json.dumps(mesa), (5,))
+
+
+def test_bola9_el_objetivo_avanza_con_las_metidas():
+    mesa = _mesa([0.25, 0.15], b1=None, b2=None, b3=[0.15, 0.09])
+    pj = _bola9((2, [2]), (2, [1]), (2, [3]), tiros=[(2, mesa)])
+    assert _medidos(pj) == [(3, facilidad(json.dumps(mesa), (3,)), True)]
+
+
+def test_bola9_el_saque_no_se_mide():
+    assert _medidos(_bola9((1, [9]), tiros=[(0, _mesa([0.5, 0.8]))])) == []
+
+
+def test_bola9_si_camara_y_turnos_no_coinciden_no_se_mide():
+    sin_1 = _mesa([0.25, 0.15], b1=None)
+    assert _medidos(_bola9((2, []), (1, []), tiros=[(1, sin_1)])) == []         # la app dice que sigue
+    assert _medidos(_bola9((2, [1]), (1, []), tiros=[(1, _mesa([0.25, 0.15]))])) == []   # y al revés
+
+
+@pytest.mark.parametrize("turno, metio", [
+    ((1, [1]), True),
+    ((1, [9]), True),          # combinación con la 9: gana
+    ((1, [4]), True),          # otra bola tocando antes la 1
+    ((1, []), False),
+    ((1, [4], 2), False),      # con falta, la que no tocaba no cuenta
+    ((1, [0, 1], 1), True),    # como en bola 8: la que tiraba sí entró
+])
+def test_bola9_que_es_meter(turno, metio):
+    pj = _bola9((2, []), turno, tiros=[(1, _mesa([0.25, 0.15], b1=[0.15, 0.09]))])
+    assert [m for _, _, m in _medidos(pj)] == [metio]
+
+
+def test_bola9_la_9_con_falta_vuelve_y_sigue_siendo_objetivo():
+    solo_9 = {"0": [0.25, 0.15], "9": [0.15, 0.09]}
+    pj = _bola9((2, []), (1, list(range(1, 9))), (1, [0], 1), (2, [9]), ganador=2,
+                tiros=[(2, solo_9), (3, solo_9)])
+    pj.turnos[2].es_respot = True      # cayeron la 0 y la 9; el turno solo guarda la 0
+    f = facilidad(json.dumps(solo_9), (9,))
+    assert _medidos(pj) == [(3, f, True), (4, f, True)]
+
+
+def test_bola9_punteria_y_defensa():
+    j, r = _juego(_bola9(
+        (2, []), (1, [1]), (1, []), (2, []), (1, [9]),
+        tiros=[(1, _mesa([0.25, 0.15], b1=[0.15, 0.09])), (2, _mesa([0.25, 0.15], b1=None, b2=[0.15, 0.09])),
+               (3, _mesa([0.9, 0.95], b1=None, b2=[0.5, 0.06], b3=[0.52, 0.12], b4=[0.45, 0.12]))]))
+    c = j[1]["camara"]
+    assert (c["tiros"], c["mete"], c["dejados"]) == (2, 0.5, 1)
+    assert (r["tiro_dificil"]["turno"], r["mejor_defensa"]["turno"]) == (2, 3)
+
+
+def test_bola9_no_cambia_los_datos_de_bola8():
+    bola9 = [_bola9((2, []), (1, []), tiros=[(1, _mesa([0.25, 0.15], b1=[0.15, 0.09]))], pid=i)
+             for i in range(2, 30)]
+    solo = calcular([_con_camara()], {1}, {})
+    assert calcular([_con_camara(), *bola9], {1}, {}) == solo
 
 
 # ── API ───────────────────────────────────────────────────────────────────────

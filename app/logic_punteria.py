@@ -22,8 +22,9 @@ CERCA = 60           # px: pegada a la boca ya no se vuelve más fácil
 HUECO = 2 * RADIO * 0.97
 OPCIONES = 3         # tener alternativas también facilita el turno
 
-# Curva dificultad → probabilidad, medida en los primeros 114 tiros grabados. Es el punto de
-# partida: `ajustar` la va corrigiendo con los que haya, y pesa como PESO_PREVIO tiros.
+# Curva dificultad → probabilidad, medida en los primeros 114 tiros grabados, de bola 8. Es el
+# punto de partida, también en bola 9 (ahí sin comprobar con tiros reales): `ajustar` la va
+# corrigiendo por modalidad con los que haya, y pesa como PESO_PREVIO tiros.
 CURVA = (-3.34, 1.44)
 PESO_PREVIO = 20
 
@@ -77,6 +78,15 @@ def probabilidad(f: float, curva: tuple[float, float] = CURVA) -> float:
     return 1 / (1 + math.exp(-(curva[0] + curva[1] * f)))
 
 
+def _error(datos: list[tuple[float, float, float]], a: float, b: float) -> float:
+    """Lo mal que explica la curva los datos (menos logaritmo de la verosimilitud)."""
+    total = 0.0
+    for f, y, peso in datos:
+        z = a + b * f
+        total += peso * (max(z, 0.0) + math.log1p(math.exp(-abs(z))) - y * z)
+    return total
+
+
 def ajustar(muestras: list[tuple[float, bool]]) -> tuple[float, float]:
     """Curva logística de (facilidad, ¿metió?). Así «esperado» es siempre lo que saca el
     grupo de media desde ahí, sin recalibrar a mano al ir teniendo más tiros."""
@@ -86,6 +96,7 @@ def ajustar(muestras: list[tuple[float, bool]]) -> tuple[float, float]:
     # El punto de partida entra como tiros ficticios repartidos por la curva original
     previos = [(f, probabilidad(f), PESO_PREVIO / 5) for f in (1.0, 1.8, 2.5, 3.2, 4.0)]
     datos = [(f, float(y), 1.0) for f, y in muestras] + previos
+    error = _error(datos, a, b)
     for _ in range(25):
         g0 = g1 = h00 = h01 = h11 = 0.0
         for f, y, peso in datos:
@@ -97,7 +108,10 @@ def ajustar(muestras: list[tuple[float, bool]]) -> tuple[float, float]:
         if det < 1e-9:
             break
         da, db = (h11 * g0 - h01 * g1) / det, (h00 * g1 - h01 * g0) / det
-        a, b = a + da, b + db
+        # Con datos lejos de la curva de partida, el paso entero se pasa de largo y diverge
+        while (nuevo := _error(datos, a + da, b + db)) > error + 1e-9 and abs(da) + abs(db) > 1e-6:
+            da, db = da / 2, db / 2
+        a, b, error = a + da, b + db, nuevo
         if abs(da) + abs(db) < 1e-6:
             break
     return a, b
