@@ -37,11 +37,11 @@ import numpy as np
 import clips
 from analizar_video import ficha
 from banda import HZ as BANDA_HZ, Banda, Seguimiento
-from bolas import detectar_bolas
+from bolas import caracteristicas, detectar_bolas
 from contacto import Contacto, primer_contacto
 from mesa import SALIDA_ALTO, SALIDA_ANCHO, Mesa
-from rebotes import Entrada, bandas_blanca, entradas
-from tiros import MOVIDA_PX, OBS_HZ, Evento, SeguidorPartida
+from rebotes import Entrada, bandas_blanca, entradas, hacia_donde
+from tiros import MOVIDA_PX, OBS_HZ, Evento, SeguidorPartida, _es_blanca
 
 FUENTE = os.environ.get("VISION_FUENTE", "rtsp://127.0.0.1:8554/mesa")
 API = os.environ.get("VISION_API", "http://127.0.0.1:8020/api").rstrip("/")
@@ -272,9 +272,14 @@ def mirar_banda(ev: Evento, c: Contacto | None, tramo: list[tuple[float, np.ndar
     return seg.juzgar(a, {n: d[n] for n in _cambian(ev) | {0} if n in d})
 
 
-def _sitios(jpg: np.ndarray, mesa: Mesa) -> list[tuple[float, float]]:
+def _sitios(jpg: np.ndarray, mesa: Mesa, con_blanca: bool = True) -> list[tuple[float, float]]:
     img = mesa.rectificar(cv2.imdecode(jpg, cv2.IMREAD_COLOR))
-    return [(b.x, b.y) for b in detectar_bolas(img)]
+    bolas = detectar_bolas(img)
+    if not con_blanca:
+        for b in bolas:
+            caracteristicas(img, b)
+        bolas = [b for b in bolas if not _es_blanca(b)]
+    return [(b.x, b.y) for b in bolas]
 
 
 def mirar_entradas(ev: Evento, c: Contacto | None, tramo: list[tuple[float, np.ndarray]], mesa: Mesa) -> dict[int, Entrada]:
@@ -287,7 +292,8 @@ def mirar_entradas(ev: Evento, c: Contacto | None, tramo: list[tuple[float, np.n
     if len(trozo) < 5 or np.diff([t for t, _ in trozo]).max() > CORTE_S:
         return {}
     with ThreadPoolExecutor(HILOS_IMAGEN) as ex:
-        return entradas(ex.map(lambda x: _sitios(x[1], mesa), trozo), ev.antes.bolas, ev.metidas)
+        vistas = list(ex.map(lambda x: _sitios(x[1], mesa, con_blanca=False), trozo))
+    return entradas(vistas, ev.antes.bolas, ev.metidas, c.primera, hacia_donde(c, ev.antes.bolas))
 
 
 def objetivo_ilegal(ev: Evento, c: Contacto | None, grupo: str | None, objetivo: int | None = None) -> bool:

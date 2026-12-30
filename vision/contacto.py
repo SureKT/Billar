@@ -29,6 +29,7 @@ CORR_VUELTA = 0.85       # la misma bola en su sitio (otra que pasa por allí da
 SALIDA_MAX_S = 1.0       # la blanca arranca como mucho esto después del inicio del tiro
 VEL_MAX_PX = 260         # px por fotograma a 30 fps (~11 m/s), un saque muy fuerte
 ROCE_PX = 4.0
+LENTA_PX = 40            # px por fotograma: por debajo puede ir mucho más rápido en el siguiente
 ALCANCE_PX = RADIO * 2 * 1.4   # a esta distancia o menos, la blanca pudo tocar la bola
 EMPATE_FOT = 1               # fotogramas de diferencia que se consideran empate
 
@@ -159,7 +160,7 @@ def _seguir_blanca(fotogramas, p0, i0: int, i_fin: int) -> dict[int, np.ndarray]
     for i in range(i0, min(i_fin + 1, len(fotogramas))):
         dt = i - ultimo
         espera = _rebote(pista[ultimo] + (v * dt if v is not None else 0))
-        lenta = v is None or np.hypot(*v) < 5     # sin arrancar del todo: puede salir disparada
+        lenta = v is None or np.hypot(*v) < LENTA_PX     # el primer paso visto es corto si el golpe cae a mitad de fotograma
         radio = 450.0 if lenta else 60 + 0.7 * float(np.hypot(*v)) * dt
         q = _blanca_en(fotogramas[i], tuple(espera), radio)
         if q is None:

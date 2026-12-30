@@ -94,3 +94,24 @@ def test_si_se_pierde_por_el_camino_no_se_sabe():
 
 def test_hay_seis_troneras():
     assert len(AGUJEROS) == 6
+
+
+def test_rozar_la_banda_corriendo_a_lo_largo_no_es_a_banda():
+    # Vistos en los tiros 7 y 83: la roza a 4-8 grados de camino a la tronera
+    assert contar_rebotes(_recorrido((85, 300), (57, 600), (85, 900), paso=25)) == 0
+
+
+def test_la_blanca_perdida_lejos_de_la_bola_no_se_sabe():
+    c, antes = _contacto(_recorrido((370, 580), (400, 640), paso=10), (633, 1100))
+    assert bandas_blanca(c, antes) is None
+
+
+def test_metida_que_sale_disparada():
+    r = [(400, 900)] * 3 + _recorrido((400, 900), (690, 1390), paso=150)[1:]
+    otra = [(330, 850)] * 40       # quieta, más cerca que la que sale
+    e = entradas(_vistas(otra, r), {3: (400, 900), 9: (330, 850)}, [3], 3, np.array([0.5, 0.86]))
+    assert e == {3: Entrada(0, 5)}
+
+
+def test_metida_que_ya_estaba_en_la_boca():
+    assert entradas(_vistas([(690, 1395)] * 4), {3: (690, 1395)}, [3]) == {3: Entrada(0, 5)}

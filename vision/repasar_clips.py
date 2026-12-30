@@ -19,9 +19,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from banda import Seguimiento
 from mesa import SALIDA_ALTO, SALIDA_ANCHO, detectar_mesa
-from rebotes import bandas_blanca
+from rebotes import bandas_blanca, hacia_donde, seguir
 from servicio import CONTACTO_ANTES_S, CONTACTO_DESPUES_S, ENTRADA_MAX_S, _sitios, mirar_contacto, mirar_entradas
 from tiros import EstadoMesa, Evento
 
@@ -76,14 +75,13 @@ def dibujar(res: dict, ev: Evento, c, tramo, mesa, ruta: Path) -> None:
     if c and c.t_contacto is not None:
         linea([c.pista[k] for k in sorted(c.pista) if k <= c.i_contacto], (255, 80, 0))
         if set(ev.metidas) - {0}:
-            seg = Seguimiento()
-            for t, j in tramo:
-                if c.t_contacto - 0.1 <= t <= c.t_contacto + ENTRADA_MAX_S:
-                    seg.nuevo(_sitios(j, mesa))
-            for q in seg.pistas:
-                suya = [n for n in ev.metidas if n and np.hypot(*(q.p[0] - ev.antes.bolas.get(n, (-1e4, 0)))) <= 14]
-                if q.movida and suya:
-                    linea(q.p, (0, 0, 220))
+            vistas = [np.array(_sitios(j, mesa, con_blanca=False), float).reshape(-1, 2) for t, j in tramo
+                      if c.t_contacto - 0.1 <= t <= c.t_contacto - 0.1 + ENTRADA_MAX_S]
+            a = ev.antes.bolas
+            for n in set(ev.metidas) & set(a) - {0}:
+                p = seguir(vistas, a[n], [q for m, q in a.items() if m not in (0, n)],
+                           hacia_donde(c, a) if n == c.primera else None)
+                linea([p[k] for k in sorted(p)], (0, 0, 220))
     cab = np.zeros((70, img.shape[1], 3), np.uint8)
     for k, txt in enumerate((f"tiro {res['id']} partida {res['partida_id']} metidas {res['metidas']}",
                              f"toca {res['primera']} blanca {res['blanca']} entradas {res['entradas']}")):
