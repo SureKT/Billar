@@ -20,6 +20,7 @@ billar/
 │   ├── models.py
 │   ├── database.py
 │   ├── logic.py         # evaluar_turno — lógica central de partida
+│   ├── servicios/       # lógica compartida por routers y MCP
 │   └── routers/
 │       ├── partidas.py
 │       ├── turnos.py
