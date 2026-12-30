@@ -1,8 +1,9 @@
 """Mira los rebotes en los vídeos ya guardados de cada tiro y los compara con lo que hay en la app.
 
     python repasar_clips.py salida/ --db copia.db --clips carpeta/ [--partidas 103 104] [--procesos 6]
+                             [--guardar http://127.0.0.1:8020/api]
 
-Solo lee. La base, mejor una copia. Deja en salida/:
+La base solo se lee; mejor una copia. Con --guardar, apunta en la app lo que ha visto. Deja en salida/:
     rebotes.json      por tiro: bandas de la blanca, [bandas, tronera] de cada metida, primera bola
     tiro_NNN.jpg      los recorridos dibujados sobre la mesa, para comprobarlos a ojo
 Imprime cuántas veces la primera bola tocada coincide con la que se vio en directo: mide si el vídeo
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+import urllib.request
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -96,6 +98,7 @@ def main() -> None:
     ap.add_argument("--clips", type=Path, required=True)
     ap.add_argument("--partidas", type=int, nargs="*")
     ap.add_argument("--procesos", type=int, default=6)
+    ap.add_argument("--guardar", help="API de la app donde apuntar los rebotes")
     a = ap.parse_args()
     a.salida.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
@@ -119,6 +122,13 @@ def main() -> None:
     for r in res:
         if "error" in r:
             print("error", r["id"], r["error"])
+    if a.guardar:
+        for r in bien:
+            datos = json.dumps({"bandas_blanca": r["blanca"], "entradas": r["entradas"]}).encode()
+            urllib.request.urlopen(urllib.request.Request(
+                f"{a.guardar.rstrip('/')}/tiros/{r['id']}/rebotes", method="PUT", data=datos,
+                headers={"Content-Type": "application/json"}), timeout=10).close()
+        print(f"guardados {len(bien)}")
 
 
 if __name__ == "__main__":

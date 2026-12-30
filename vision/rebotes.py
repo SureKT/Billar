@@ -117,6 +117,8 @@ def entradas(vistas: Iterable[Iterable[Punto]], antes: dict[int, Punto], metidas
     for n in set(metidas) - {0}:
         if n not in antes:
             continue
+        if all(len(P) and np.hypot(*(P - antes[n]).T).min() <= EXTREMO_PX for P in vistas[-5:]):
+            continue              # sigue ahí: los números estaban cambiados
         quietas = [p for m, p in antes.items() if m not in (0, n)]
         if (e := _entrada(seguir(vistas, antes[n], quietas, empuje if n == primera else None))) is not None:
             res[n] = e
@@ -130,6 +132,7 @@ def seguir(vistas: list[np.ndarray], sitio: Punto, quietas: list[Punto],
     sitio = np.asarray(sitio, float)
     pista: dict[int, np.ndarray] = {}
     v, ultimo = None, None
+    en_boca = np.hypot(*(AGUJEROS - sitio).T).min() <= CERCA_PX
     for i, P in enumerate(vistas):
         if ultimo is None:
             aqui = P[np.hypot(*(P - sitio).T) <= EXTREMO_PX]
@@ -138,14 +141,16 @@ def seguir(vistas: list[np.ndarray], sitio: Punto, quietas: list[Punto],
                 continue
             pista[i - 1], ultimo = sitio, i - 1      # ya había salido
         dt = i - ultimo
-        if dt > SALTO_MAX + 1:
+        if dt > SALTO_MAX + 1 or dt >= 3 and _entrada(pista) is not None:   # ya ha entrado
             break
         if not len(P):
             continue
-        lenta = v is None or np.hypot(*v) < LENTA_PX / 2
+        # Solo al salir de su sitio: en la boca va lenta y saltaría a la mano o a otra bola
+        quieta = np.hypot(*(pista[ultimo] - sitio)) <= EXTREMO_PX
+        lenta = quieta and not en_boca and (v is None or np.hypot(*v) < LENTA_PX / 2)
         previsto = _rebote(pista[ultimo] + (v * dt if v is not None else 0))
         d = np.hypot(*(P - previsto).T)
-        ok = d <= (VEL_MAX_PX * dt if lenta else 60 + 0.7 * np.hypot(*v) * dt)
+        ok = d <= (VEL_MAX_PX * dt if lenta else 60 + 0.7 * (0 if v is None else np.hypot(*v)) * dt)
         salto = P - pista[ultimo]
         largo = np.hypot(*salto.T)
         for q in quietas:

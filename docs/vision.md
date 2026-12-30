@@ -248,10 +248,26 @@ Golden Break y la remontada; restan las faltas y perder por falta.
 - Solo cuenta en partidas terminadas y grabadas: en las viejas solo se verían las faltas.
 - No se guarda nada: se cambian las constantes del principio del archivo y todo se recalcula.
 - Usa la curva de dificultad de partida, sin reajustar, para que una partida ya jugada no cambie de puntos.
-- No se sabe la tronera, así que meter la fácil por la tronera difícil no se nota. Si la blanca tocó antes
+- Cuenta igual ir **a banda teniendo un directo**, aunque sea a la misma bola, y suma más por cada banda.
+  Sin saber por dónde entró (tiros sin repasar) solo se comparan bolas. Si la blanca tocó antes
   otra bola, puntúa menos: no se distingue una combinación de la chiripa.
 - En bola 9 solo hay una bola a la que tirar: el aura de tiro sale de meter otra a través de ella.
 - **Puntos sin calibrar con tiros reales.**
+
+## A banda
+
+Qué bandas toca la blanca antes de la primera bola y cada bola metida antes de entrar, y por qué tronera
+(`vision/rebotes.py`). Va con el tiro: `bandas_blanca` (null = no se sabe) y `entradas`.
+
+- Se ve en Estadísticas, «A banda», y cuenta en el aura.
+- De la bola solo cuentan las metidas: en un fallo no se sabe si iba a banda aposta. De la blanca no cuentan
+  los tiros que no tocan ninguna bola, por lo mismo.
+- Rozar la banda corriendo casi en paralelo (menos de 12°) o dar en la boca de la tronera no es ir a banda.
+- Si a una bola se la pierde de vista no se dice nada.
+- **Probado con los 122 tiros grabados hasta el 30-12-2026**, revisados a ojo: las 4 bandas que hay salen
+  bien, sin ninguna falsa, y se siguen 76 de 81 metidas. Se ajustó con esos mismos tiros y son solo 4:
+  falta comprobarlo con tiros a banda nuevos.
+- Tiros anteriores: `vision/repasar_clips.py` los mira en los vídeos guardados y, con `--guardar`, los apunta.
 
 ## Plan de la primera prueba (uno o dos fines de semana)
 

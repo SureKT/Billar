@@ -68,8 +68,8 @@ def _tiro_innecesario(m: TiroMedido, modalidad: str) -> Optional[Aura]:
     toca = m.tiro.toca if m.tiro.toca_segura else None
     if toca in metidas:
         metidas = [toca]           # las demás cayeron de paso
-    if toca in metidas and (toca in m.tiro.entradas or m.tiro.bandas_blanca):
-        return _por_ruta(m, toca)
+    if len(metidas) == 1 and toca in (None, metidas[0]) and (metidas[0] in m.tiro.entradas or m.tiro.bandas_blanca):
+        return _por_ruta(m, metidas[0])
     if metidas:
         # Entre varias, la más fácil: ante la duda, sin aura de regalo
         bola = max(metidas, key=prob)

@@ -91,6 +91,8 @@ def primer_contacto(fotogramas: list[np.ndarray], tiempos: list[float],
     # La blanca: último fotograma en su sitio cerca del inicio del tiro. Ni el primero en que
     # falta (el taco la tapa mientras se apunta) ni el último de todos (puede volver a pasar).
     en_sitio = [i for i in np.nonzero(~fuera[0])[0] if tiempos[i] <= t_inicio + SALIDA_MAX_S]
+    # Bien vista: el taco, al pasar por el sitio ya vacío, se le parece algo
+    en_sitio = [i for i in en_sitio if medidas[0][i, 2] >= CORR_VUELTA] or en_sitio
     if not en_sitio or en_sitio[-1] >= len(fotogramas) - 2:
         return Contacto(None, segura=False)
     i0 = int(en_sitio[-1]) + 1
@@ -207,7 +209,7 @@ def _blanca_en(img: np.ndarray, cerca: tuple[float, float], radio: float) -> tup
     """Centro de la blanca (mancha crema del tamaño de una bola) a menos de `radio` de un punto."""
     h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
     m = ((s < 110) & (v > 150) & (h >= 8) & (h <= 45)).astype(np.uint8)
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((17, 17), np.uint8))     # más ancho que el taco
     n, _, st, cen = cv2.connectedComponentsWithStats(m)
     mejores = [(np.hypot(cen[i][0] - cerca[0], cen[i][1] - cerca[1]), i) for i in range(1, n)
                if 600 <= st[i, cv2.CC_STAT_AREA] <= 4000]

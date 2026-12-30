@@ -150,6 +150,22 @@ def guardar_tiro(partida_id: int, datos: TiroCreate, session: Session = Depends(
     return _respuesta(tiro, tiro.turno_id)
 
 
+class Rebotes(BaseModel):
+    bandas_blanca: Optional[int] = None
+    entradas: dict[int, tuple[int, int]] = {}
+
+
+@router.put("/tiros/{tiro_id}/rebotes", status_code=204)
+def guardar_rebotes(tiro_id: int, datos: Rebotes, session: Session = Depends(get_session)):
+    """Para los tiros grabados antes de que la cámara mirara las bandas (vision/repasar_clips.py)."""
+    tiro = session.get(Tiro, tiro_id)
+    if not tiro:
+        raise HTTPException(status_code=404, detail="Tiro no encontrado")
+    tiro.bandas_blanca, tiro.entradas_json = datos.bandas_blanca, json.dumps(datos.entradas)
+    session.add(tiro)
+    session.commit()
+
+
 @router.put("/tiros/{tiro_id}/clip", status_code=204)
 async def subir_clip(tiro_id: int, request: Request, session: Session = Depends(get_session)):
     """Cuerpo = el mp4 tal cual."""
