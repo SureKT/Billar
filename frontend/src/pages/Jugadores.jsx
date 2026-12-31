@@ -761,7 +761,7 @@ export default function Jugadores() {
         <h2 style={{ fontSize: '20px' }}>Jugadores</h2>
         {stats != null && (
           <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 400, whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {stats.length} registrado{stats.length !== 1 ? 's' : ''}
+            {stats.length}
           </span>
         )}
         <div style={{ flex: 1 }} />
