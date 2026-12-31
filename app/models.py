@@ -164,6 +164,16 @@ class Camara(SQLModel, table=True):
     desde: Optional[datetime] = Field(default=None)
 
 
+class RetoResultado(SQLModel, table=True):
+    """Una tanda de un reto del entrenador (los retos están en logic_entrenador.AREAS)."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    jugador_id: int = Field(foreign_key="jugador.id", index=True)
+    area: str
+    fecha: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    aciertos: int
+    intentos: int
+
+
 class NombreEquipo(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     jugadores_key: str = Field(unique=True)  # sorted IDs joined by comma e.g. "1,3"

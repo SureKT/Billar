@@ -50,6 +50,11 @@ export const api = {
   editarColorJugador: (id, color) => request('PATCH', `/jugadores/${id}/color`, { color }),
   toggleActivoJugador: (id) => request('PATCH', `/jugadores/${id}/activo`),
 
+  // Entrenador
+  getEntrenador: (id) => request('GET', `/entrenador/${id}`),
+  apuntarReto: (id, area, aciertos) => request('POST', `/entrenador/${id}/resultados`, { area, aciertos }),
+  borrarResultadoReto: (resultadoId) => request('DELETE', `/entrenador/resultados/${resultadoId}`),
+
   // Partidas
   getSugerencias: (jugadoresPorEquipo = 1, modalidad = 'bola8') =>
     request('GET', `/partidas/sugerencias?jugadores_por_equipo=${jugadoresPorEquipo}&modalidad=${modalidad}`),

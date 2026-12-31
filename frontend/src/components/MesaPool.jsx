@@ -12,7 +12,8 @@ const centrado = (x, y, ancho) => ({
   transform: 'translate(-50%, -50%)',
 })
 
-export default function MesaPool({ bolas }) {
+// `linea`: recorrido a dibujar, puntos [x, y] en fracción del tapete como las bolas
+export default function MesaPool({ bolas, linea, tamano = BOLA }) {
   const x0 = (100 - TAPETE.ancho) / 2, y0 = (100 - TAPETE.alto) / 2
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
@@ -27,8 +28,15 @@ export default function MesaPool({ bolas }) {
         {TRONERAS.map(([x, y]) => (
           <div key={`${x},${y}`} style={{ ...centrado(x, y, 13), borderRadius: '50%', background: '#08080b' }} />
         ))}
+        {linea?.length > 1 && (
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }}>
+            <polyline points={linea.map(([x, y]) => `${x * 100},${y * 100}`).join(' ')} fill="none"
+              stroke="rgba(255,255,255,.65)" strokeWidth="2" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+          </svg>
+        )}
         {Object.entries(bolas).map(([n, [x, y]]) => (
-          <div key={n} className="mesa-bola" style={{ ...centrado(x * 100, y * 100, BOLA), transition: 'left .9s ease, top .9s ease' }}>
+          <div key={n} className="mesa-bola" style={{ ...centrado(x * 100, y * 100, tamano), transition: 'left .9s ease, top .9s ease' }}>
             <BolaPool numero={Number(n)} />
           </div>
         ))}
