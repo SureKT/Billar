@@ -34,6 +34,7 @@ def _migrate():
             "ALTER TABLE partida ADD COLUMN fecha_fin DATETIME",
             "ALTER TABLE jugador ADD COLUMN color TEXT",
             "ALTER TABLE jugador ADD COLUMN activo INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE jugador ADD COLUMN en_wrapped BOOLEAN NOT NULL DEFAULT 1",
             "ALTER TABLE turno ADD COLUMN faltas_ids_json TEXT NOT NULL DEFAULT '[]'",
             "ALTER TABLE partida ADD COLUMN equipo1_nombre TEXT",
             "ALTER TABLE partida ADD COLUMN equipo2_nombre TEXT",

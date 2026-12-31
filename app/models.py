@@ -21,6 +21,7 @@ class Jugador(SQLModel, table=True):
     nombre: str = Field(index=True, unique=True)
     color: Optional[str] = Field(default=None)  # hex, p.ej. "#3b82f6"
     activo: bool = Field(default=True)           # False → oculto en mix/stats/nueva partida
+    en_wrapped: bool = Field(default=True)       # False → el Wrapped no cuenta sus partidas
 
     turnos: list["Turno"] = Relationship(back_populates="jugador")
 

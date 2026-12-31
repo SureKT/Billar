@@ -271,6 +271,23 @@ def toggle_activo(jugador_id: int, session: Session = Depends(get_session)):
     return jugador
 
 
+class EnWrapped(BaseModel):
+    en_wrapped: bool
+
+
+@router.patch("/{jugador_id}/wrapped", response_model=Jugador)
+def elegir_wrapped(jugador_id: int, datos: EnWrapped, session: Session = Depends(get_session)):
+    """Si sale en el Wrapped. Es de todos, no de cada móvil: el resumen debe ser el mismo para el grupo."""
+    jugador = session.get(Jugador, jugador_id)
+    if not jugador:
+        raise HTTPException(status_code=404, detail="Jugador no encontrado")
+    jugador.en_wrapped = datos.en_wrapped
+    session.add(jugador)
+    session.commit()
+    session.refresh(jugador)
+    return jugador
+
+
 class TorneoHistorialItem(BaseModel):
     id: int
     nombre: str
