@@ -10,6 +10,7 @@ from typing import Optional
 
 from app.models import Partida, PartidaJugador, Jugador, Turno, TorneoEnfrentamiento, Torneo
 from app.database import get_session
+from app.logic_elo import MAX_COMODINES
 from app.logic_fin import MotivoFin, motivos_fin
 from app.servicios.aura import AuraDetalle, aura_partida
 from app.logic_logros import LogroNuevo, snapshot_logros, calcular_logros_nuevos
@@ -29,6 +30,8 @@ class PartidaCreate(BaseModel):
     primer_jugador_id: Optional[int] = None
     equipo1_nombre: Optional[str] = None
     equipo2_nombre: Optional[str] = None
+    ventaja_equipo: Optional[int] = None    # quién juega con comodines (1 o 2)
+    ventaja_comodines: int = 0
 
 
 class TiemposUpdate(BaseModel):
@@ -49,6 +52,8 @@ class PartidaResumen(BaseModel):
     equipo2_grupo: Optional[str]
     equipo1_nombre: Optional[str] = None
     equipo2_nombre: Optional[str] = None
+    ventaja_equipo: Optional[int] = None
+    ventaja_comodines: int = 0
     siguiente_jugador_id: Optional[int]
     bola_en_mano: bool
     equipo1_jugadores: list[int]
@@ -106,6 +111,8 @@ def _build_resumen(
         equipo2_grupo=partida.equipo2_grupo,
         equipo1_nombre=partida.equipo1_nombre,
         equipo2_nombre=partida.equipo2_nombre,
+        ventaja_equipo=partida.ventaja_equipo,
+        ventaja_comodines=partida.ventaja_comodines,
         siguiente_jugador_id=partida.siguiente_jugador_id,
         bola_en_mano=partida.bola_en_mano,
         equipo1_jugadores=eq1,
@@ -271,6 +278,10 @@ def crear_partida(datos: PartidaCreate, session: Session = Depends(get_session))
     if len(todos_ids) != len(set(todos_ids)):
         raise HTTPException(status_code=400, detail="Un jugador no puede estar en ambos equipos")
 
+    con_ventaja = datos.ventaja_comodines > 0
+    if not 0 <= datos.ventaja_comodines <= MAX_COMODINES or (con_ventaja and datos.ventaja_equipo not in (1, 2)):
+        raise HTTPException(status_code=400, detail="Ventaja inválida")
+
     nombres_map: dict[int, str] = {}
     for jid in todos_ids:
         jugador = session.get(Jugador, jid)
@@ -285,6 +296,8 @@ def crear_partida(datos: PartidaCreate, session: Session = Depends(get_session))
         modalidad=datos.modalidad,
         equipo1_nombre=datos.equipo1_nombre or None,
         equipo2_nombre=datos.equipo2_nombre or None,
+        ventaja_equipo=datos.ventaja_equipo if con_ventaja else None,
+        ventaja_comodines=datos.ventaja_comodines,
     )
     session.add(partida)
     session.flush()

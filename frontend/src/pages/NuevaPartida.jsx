@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useApi } from '../hooks/useApi'
 import { api } from '../api/client'
 import Sugerencias from './Sugerencias'
+import VentajaSugerida from '../components/partida/VentajaSugerida'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { SkeletonList } from '../components/Skeleton'
 
@@ -233,6 +234,8 @@ export default function NuevaPartida() {
   const [error, setError] = useState(null)
   const [creando, setCreando] = useState(false)
   const [ajustes, setAjustes] = useState(false)
+  // Vale para estos equipos: al cambiarlos hay que volver a elegirla
+  const [ventaja, setVentaja] = useState(null)   // { equipo, comodines, clave }
   const [plantillas, setPlantillas] = useState(() => cargarPlantillas())
   const [guardandoPlantilla, setGuardandoPlantilla] = useState(false)
   const [nombrePlantilla, setNombrePlantilla] = useState('')
@@ -264,6 +267,9 @@ export default function NuevaPartida() {
     if (equipo2.length === 0) return
     api.lookupNombreEquipo(equipo2).then(ne => { if (ne) setNombre2(ne.nombre) }).catch(() => {})
   }, [equipo2.join(',')])
+
+  const claveEquipos = [equipo1, equipo2].map(e => [...e].sort((a, b) => a - b).join(',')).join('|')
+  const ventajaActual = ventaja?.clave === claveEquipos ? ventaja : null
 
   function setEquipo1Safe(ids) {
     setEquipo1(ids)
@@ -298,6 +304,8 @@ export default function NuevaPartida() {
         primer_jugador_id: primerJugador,
         equipo1_nombre: n1 || null,
         equipo2_nombre: n2 || null,
+        ventaja_equipo: ventajaActual?.equipo ?? null,
+        ventaja_comodines: ventajaActual?.comodines ?? 0,
       })
       // Persist team names for future auto-fill
       if (n1) api.upsertNombreEquipo(equipo1, n1).catch(() => {})
@@ -468,6 +476,15 @@ export default function NuevaPartida() {
               mostrarOrden={ajustes}
             />
           </div>
+
+          {listo && (
+            <VentajaSugerida
+              key={claveEquipos}
+              equipo1={equipo1} equipo2={equipo2} nombresDe={nombresDe}
+              comodines={ventajaActual?.comodines ?? 0}
+              onElegir={(equipo, comodines) => setVentaja({ equipo, comodines, clave: claveEquipos })}
+            />
+          )}
 
           {/* Ajustes opcionales — plegados por defecto (orden, quién saca, plantilla) */}
           {listo && (

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
+import { textoVentaja } from '../utils/elo'
 import { api } from '../api/client'
 import { usePartidaData } from '../hooks/usePartidaData'
 import { useMediaQuery } from '../hooks/useMediaQuery'
@@ -526,6 +527,10 @@ export default function Partida() {
               bolaMano={!finalizada && partida.bola_en_mano && equipoActual === 2}
             />
           </div>
+
+          {partida.ventaja_comodines > 0 && (
+            <p style={{ fontSize: 12, color: 'var(--text-dim)', textAlign: 'center' }}>{textoVentaja(partida, jugadores)}</p>
+          )}
 
           {/* Banner de resultado */}
           {finalizada && (
