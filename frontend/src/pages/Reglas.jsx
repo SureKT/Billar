@@ -38,6 +38,23 @@ function Regla({ label, children }) {
   )
 }
 
+// Igual en las dos modalidades
+function SeccionVentaja({ abierta }) {
+  return (
+    <Seccion id="ventaja" titulo="Ventaja (opcional)" siempreAbierta={abierta}>
+      <Regla label="⚖️">
+        Para igualar una partida, el equipo más flojo puede jugar con <strong>comodines</strong>. Al crearla, la app sugiere cuántos según el Elo.
+      </Regla>
+      <Regla label="→">
+        Cada comodín es una bola en mano: antes de un tiro suyo, menos el saque, coloca la blanca donde quiera. Se gasta al usarlo, y por parejas son del equipo.
+      </Regla>
+      <Regla label="📶">
+        Ganar con comodines suma menos Elo; ganar a quien los tiene suma más.
+      </Regla>
+    </Seccion>
+  )
+}
+
 function Tabla({ rows }) {
   return (
     <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', marginTop: 4 }}>
@@ -133,6 +150,8 @@ function ModoBola8({ abiertas }) {
         </Regla>
       </Seccion>
 
+      <SeccionVentaja abierta={abiertas} />
+
       <Seccion id="tabla" titulo="Tabla de resultados" siempreAbierta={abiertas}>
         <Tabla rows={[
           ['Metes la 8 sin pendientes, sin falta', 'Ganas'],
@@ -210,6 +229,8 @@ function ModoBola9({ abiertas }) {
         </Regla>
       </Seccion>
 
+      <SeccionVentaja abierta={abiertas} />
+
       <Seccion id="tabla" titulo="Tabla de resultados" siempreAbierta={abiertas}>
         <Tabla rows={[
           ['Metes la 9 sin falta (incluso en saque)', 'Ganas'],
@@ -225,11 +246,11 @@ function ModoBola9({ abiertas }) {
 const SECCIONES = {
   bola8: [
     ['objetivo', 'Objetivo'], ['saque', 'Saque (break)'], ['grupos', 'Asignación de grupos'],
-    ['bola8', 'Bola 8'], ['faltas', 'Faltas'], ['tabla', 'Tabla de resultados'],
+    ['bola8', 'Bola 8'], ['faltas', 'Faltas'], ['ventaja', 'Ventaja'], ['tabla', 'Tabla de resultados'],
   ],
   bola9: [
     ['objetivo', 'Objetivo'], ['saque', 'Saque (break)'], ['durante', 'Durante la partida'],
-    ['respot', 'Bola 9 + blanca'], ['faltas', 'Faltas'], ['tabla', 'Tabla de resultados'],
+    ['respot', 'Bola 9 + blanca'], ['faltas', 'Faltas'], ['ventaja', 'Ventaja'], ['tabla', 'Tabla de resultados'],
   ],
 }
 

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { textoVentaja } from '../utils/elo'
 import { api } from '../api/client'
 import { escucharPartida } from '../api/eventos'
 import { QRCodeSVG } from 'qrcode.react'
@@ -609,6 +610,9 @@ export default function TV() {
             }}>
               {partida.modalidad === 'bola8' ? 'BOLA 8' : 'BOLA 9'}
             </span>
+            {partida.ventaja_comodines > 0 && (
+              <span style={{ fontSize: 13, color: '#94a3b8', fontWeight: 700 }}>{textoVentaja(partida, jugadores)}</span>
+            )}
             {/* Multiple game selector — only active games */}
             {partidas.length > 1 && partidas.map(p => (
               <button key={p.id} onClick={() => setSelectedId(p.id)} style={{

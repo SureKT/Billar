@@ -1,7 +1,9 @@
 // Gráfica de líneas SVG multi-serie. Sin dependencias.
 // series: [{ nombre, color, puntos: [{ t: timestamp_ms, y: number }] }]
 // Dominio Y dinámico: se ajusta a los datos (soporta valores negativos) con
-// línea base en 0 destacada. Apto para métricas con signo (diferencial acumulado).
+// línea base destacada (`base`, 0 si no se dice). Apto para métricas con signo (diferencial acumulado).
+// `leyenda`: false si al lado ya hay una lista con los colores.
+// `extremos`: textos de las puntas del eje X si `t` no es un instante.
 // Resaltado: hover (desktop) o tap (móvil) sobre línea/leyenda aísla un jugador.
 
 import { useState } from 'react'
@@ -10,7 +12,7 @@ const PAD = { top: 10, right: 14, bottom: 22, left: 38 }
 
 // Genera ~4-5 ticks enteros "redondos" que cubran [lo, hi], incluyendo el 0.
 // La métrica es de valores enteros → el paso nunca baja de 1.
-function ticksEnteros(lo, hi) {
+function ticksEnteros(lo, hi, base) {
   const span = Math.max(hi - lo, 1)
   const rawStep = span / 4
   const mag = Math.pow(10, Math.floor(Math.log10(rawStep)))
@@ -19,11 +21,11 @@ function ticksEnteros(lo, hi) {
   const start = Math.ceil(lo / step) * step
   const out = []
   for (let v = start; v <= hi + 1e-9; v += step) out.push(Math.round(v) || 0)  // || 0 normaliza -0
-  if (!out.includes(0) && lo <= 0 && hi >= 0) out.push(0)
+  if (!out.includes(base) && lo <= base && hi >= base) out.push(base)
   return [...new Set(out)].sort((a, b) => a - b)
 }
 
-export default function LineChart({ series, height = 200, formatY = v => `${v}`, viewW = 600 }) {
+export default function LineChart({ series, height = 200, formatY = v => `${v}`, viewW = 600, base = 0, extremos, leyenda = true }) {
   // Jugador resaltado (null = todos iguales). Toggle con tap; hover en desktop.
   const [activo, setActivo] = useState(null)
   const W = viewW
@@ -37,10 +39,10 @@ export default function LineChart({ series, height = 200, formatY = v => `${v}`,
   const tMax = Math.max(...todos.map(p => p.t))
   const tSpan = Math.max(tMax - tMin, 1)
 
-  // Dominio Y: cubre datos + el 0, con un 10% de margen arriba y abajo
+  // Dominio Y: cubre datos + la base, con un 10% de margen arriba y abajo
   const yVals = todos.map(p => p.y)
-  let loY = Math.min(0, ...yVals)
-  let hiY = Math.max(0, ...yVals)
+  let loY = Math.min(base, ...yVals)
+  let hiY = Math.max(base, ...yVals)
   const margen = Math.max((hiY - loY) * 0.1, 1)
   loY -= margen
   hiY += margen
@@ -49,7 +51,7 @@ export default function LineChart({ series, height = 200, formatY = v => `${v}`,
   const x = t => PAD.left + ((t - tMin) / tSpan) * innerW
   const y = v => PAD.top + (1 - (v - loY) / ySpan) * innerH
 
-  const gridVals = ticksEnteros(loY, hiY)
+  const gridVals = ticksEnteros(loY, hiY, base)
 
   function fechaCorta(ms) {
     return new Date(ms).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
@@ -58,11 +60,11 @@ export default function LineChart({ series, height = 200, formatY = v => `${v}`,
   return (
     <div>
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
-        {/* Grid horizontal — la línea del 0 (equilibrio) va destacada */}
+        {/* Grid horizontal — la línea base (equilibrio) va destacada */}
         {gridVals.map(v => (
           <g key={v}>
             <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)}
-              stroke="var(--border)" strokeWidth="1" strokeDasharray={v === 0 ? 'none' : '3 4'} opacity={v === 0 ? 0.9 : 0.5} />
+              stroke="var(--border)" strokeWidth="1" strokeDasharray={v === base ? 'none' : '3 4'} opacity={v === base ? 0.9 : 0.5} />
             <text x={PAD.left - 6} y={y(v) + 3.5} textAnchor="end"
               fontSize="10" fill="var(--text-dim)">{formatY(v)}</text>
           </g>
@@ -106,12 +108,12 @@ export default function LineChart({ series, height = 200, formatY = v => `${v}`,
         })}
 
         {/* Etiquetas de fecha en los extremos */}
-        <text x={PAD.left} y={H - 6} fontSize="10" fill="var(--text-dim)">{fechaCorta(tMin)}</text>
-        <text x={W - PAD.right} y={H - 6} textAnchor="end" fontSize="10" fill="var(--text-dim)">{fechaCorta(tMax)}</text>
+        <text x={PAD.left} y={H - 6} fontSize="10" fill="var(--text-dim)">{extremos?.[0] ?? fechaCorta(tMin)}</text>
+        <text x={W - PAD.right} y={H - 6} textAnchor="end" fontSize="10" fill="var(--text-dim)">{extremos?.[1] ?? fechaCorta(tMax)}</text>
       </svg>
 
       {/* Leyenda — hover/tap resalta su línea */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginTop: 8 }}>
+      {leyenda && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginTop: 8 }}>
         {series.map(s => {
           const last = s.puntos[s.puntos.length - 1]
           const atenuado = activo != null && s.nombre !== activo
@@ -132,7 +134,7 @@ export default function LineChart({ series, height = 200, formatY = v => `${v}`,
             </button>
           )
         })}
-      </div>
+      </div>}
     </div>
   )
 }

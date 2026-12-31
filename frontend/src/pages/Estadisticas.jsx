@@ -13,6 +13,7 @@ import LineChart from '../components/stats/LineChart'
 import SesionesChart from '../components/stats/SesionesChart'
 import Podio from '../components/stats/Podio'
 import RankingAura from '../components/stats/RankingAura'
+import RankingElo from '../components/stats/RankingElo'
 import AtaqueDefensa from '../components/stats/AtaqueDefensa'
 
 const FALTAS_INTERNAS = ['Bola 8 ilegal', 'Tres faltas consecutivas', 'Blanca dentro (Scratch)']
@@ -342,6 +343,7 @@ export default function Estadisticas() {
   )
   const { data: juego } = useApi(() => api.getJuego(modalidadParam, desdeIso), [filtro, tiempo, desdeIso])
   const { data: aura } = useApi(() => api.getAura(modalidadParam, desdeIso), [filtro, tiempo, desdeIso])
+  const { data: elo } = useApi(api.getElo)   // siempre con todas: es el nivel de hoy, no el de un periodo
   const [faltas, setFaltas] = useState(null)
 
   const activeIdsKey = (stats ?? []).map(j => j.id).sort((a, b) => a - b).join(',')
@@ -670,6 +672,10 @@ export default function Estadisticas() {
     </div>
   ) : null
 
+  const bloqueElo = elo && stats ? (
+    <RankingElo elo={elo} jugadores={stats} partidas={partidas ?? []} desktop={desktop} />
+  ) : null
+
   const bloqueAura = aura && stats ? (
     <RankingAura
       aura={aura} jugadores={stats}
@@ -748,6 +754,7 @@ export default function Estadisticas() {
               {bloquePodio}
               {lineaKpis}
               {bloqueRanking}
+              {bloqueElo}
               {bloqueJuego}
               {bloqueAura}
               {bloqueRecords}
@@ -805,6 +812,7 @@ export default function Estadisticas() {
           {bloquePodio}
           {lineaKpis}
           {bloqueRanking}
+          {bloqueElo}
           {bloqueJuego}
           {bloqueAura}
           {bloqueRecords}
