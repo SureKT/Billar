@@ -1,0 +1,48 @@
+@import '@fontsource/unbounded/latin-800.css';
+
+/* Todo se mide en --u (1 % del ancho del marco) para que se vea igual en cualquier móvil y,
+   en el ordenador, dentro de un marco vertical. */
+.wr-fondo { position: fixed; inset: 0; z-index: 1000; background: #000; display: flex; justify-content: center; }
+.wr-marco {
+  position: relative; overflow: hidden; container-type: size;
+  width: min(100vw, 56dvh); height: 100dvh;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+@media (max-width: 600px) { .wr-marco { width: 100vw; } }
+.wr-pantalla {
+  --u: min(1cqw, .56cqh);
+  position: absolute; inset: 0; pointer-events: none;
+  display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 6);
+  padding: calc(env(safe-area-inset-top, 0px) + var(--u) * 20) calc(var(--u) * 8)
+           calc(env(safe-area-inset-bottom, 0px) + var(--u) * 9);
+  font-size: calc(var(--u) * 4.4); line-height: 1.35;
+}
+.wr-pantalla a, .wr-pantalla button { pointer-events: auto; }
+.wr-num, .wr-titulo { font-family: 'Unbounded', system-ui, sans-serif; font-weight: 800; }
+.wr-titulo { font-size: calc(var(--u) * 8); line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
+.wr-num { line-height: 1; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+
+/* El círculo blanco de la bola: llega rodando y se para */
+.wr-disco {
+  background: #fff; color: #111; border-radius: 50%; flex-shrink: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  animation: wr-rodar .7s cubic-bezier(.16, .84, .3, 1) both;
+}
+@keyframes wr-rodar { from { transform: translateX(calc(var(--u) * -110)) rotate(-300deg); } to { transform: none; } }
+
+.wr-zona { position: absolute; top: 0; bottom: 0; background: none; padding: 0; touch-action: none; }
+.wr-zona:focus-visible { outline-offset: -4px; }
+.wr-boton {
+  font-size: calc(var(--u) * 4.4); font-weight: 700;
+  min-height: 48px; padding: 0 calc(var(--u) * 6); border-radius: 999px;
+  background: #fff; color: #111;
+}
+.wr-boton:active { opacity: .8; }
+
+.wr-barras {
+  position: absolute; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 12px; right: 12px;
+  display: flex; gap: 4px; pointer-events: none;
+}
+.wr-barras > span { flex: 1; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, currentColor 30%, transparent); }
+.wr-barras i { display: block; height: 100%; background: currentColor; transform-origin: left; }
+@keyframes wr-llenar { from { transform: scaleX(0); } to { transform: none; } }

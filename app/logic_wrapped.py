@@ -171,8 +171,9 @@ def bestia_negra(c: Cuenta) -> Optional[Cruce]:
 
 
 def mejor_pareja(c: Cuenta) -> Optional[Cruce]:
-    """Con quien más gana. El +1/+2 evita que 1 de 1 valga más que 9 de 10."""
-    return max((r for r in c.parejas.values() if r.ganadas),
+    """Con quien más gana, si ganan más que pierden. El +1/+2 evita que
+    1 de 1 valga más que 9 de 10."""
+    return max((r for r in c.parejas.values() if r.balance > 0),
                key=lambda r: ((r.ganadas + 1) / (r.jugadas + 2), r.jugadas), default=None)
 
 
@@ -214,7 +215,7 @@ TIPOS = [
          lambda x, m: f"Ganas el {_pct(x)} de tus partidas. Alguien tiene que mandar aquí."),
     Tipo("El Incombustible", "🔋", lambda c: float(c.partidas),
          lambda x, m: f"{round(x)} partidas en un año. La media del grupo son {round(m)}."),
-    Tipo("El Gafe de la 8", "🎱", _tasa(lambda c: c.perdidas_8, lambda c: c.partidas),
+    Tipo("El Impaciente", "⏳", _tasa(lambda c: c.perdidas_8, lambda c: c.partidas),
          lambda x, m: f"Regalas con la 8 el {_pct(x)} de tus partidas. La media del grupo es el {_pct(m)}."),
 ]
 
