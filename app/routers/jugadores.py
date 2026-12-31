@@ -5,7 +5,7 @@ from sqlmodel import Session, select
 from pydantic import BaseModel
 
 from app.logic_juego import calcular
-from app.models import Jugador, Turno, Partida, PartidaJugador, Falta, Torneo, TorneoJugador, TorneoEnfrentamiento
+from app.models import Jugador, Turno, Partida, PartidaJugador, Falta, Torneo, TorneoJugador, TorneoEnfrentamiento, RetoResultado
 from app.database import get_session
 from app.servicios.aura import AuraJugador, ranking_aura
 from app.servicios.fechas import FechaUTC
@@ -361,5 +361,7 @@ def eliminar_jugador(jugador_id: int, session: Session = Depends(get_session)):
     for tabla in (PartidaJugador, TorneoJugador, Turno):
         if session.exec(select(tabla).where(tabla.jugador_id == jugador_id)).first():
             raise HTTPException(status_code=409, detail="Ya ha jugado: desactívalo para ocultarlo sin perder sus partidas")
+    for resultado in session.exec(select(RetoResultado).where(RetoResultado.jugador_id == jugador_id)).all():
+        session.delete(resultado)    # lo que practicó es solo suyo
     session.delete(jugador)
     session.commit()

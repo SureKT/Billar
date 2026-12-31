@@ -11,6 +11,7 @@ import TorneoDetalle from './pages/TorneoDetalle'
 import TV from './pages/TV'
 import Reglas from './pages/Reglas'
 import Logros from './pages/Logros'
+import Entrenador from './pages/Entrenador'
 import Nav from './components/Nav'
 import ErrorBoundary from './components/ErrorBoundary'
 import ToastContainer from './components/Toast'
@@ -44,6 +45,7 @@ export default function App() {
             <Route path="/tv" element={<TV />} />
             <Route path="/reglas" element={<Reglas />} />
             <Route path="/logros" element={<Logros />} />
+            <Route path="/entrenador/:id?" element={<Entrenador />} />
           </Routes>
         </ErrorBoundary>
       </main>

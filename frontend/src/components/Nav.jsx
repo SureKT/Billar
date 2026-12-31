@@ -55,6 +55,10 @@ function NavSidebar() {
           {l.label}
         </NavLink>
       ))}
+      <NavLink to="/entrenador" style={({ isActive }) => linkStyle(isActive, false)}>
+        {icono('🎯')}
+        Entrenador
+      </NavLink>
       <NavLink to="/reglas" style={({ isActive }) => linkStyle(isActive, false)}>
         {icono('📖')}
         Reglas

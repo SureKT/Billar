@@ -511,6 +511,13 @@ function JugadorCard({ j, elo, onReload, todosStats }) {
             </div>
           )}
 
+          {j.partidas_jugadas > 0 && (
+            <button
+              onClick={() => navigate(`/entrenador/${j.id}`)} className="btn btn-ghost btn-full"
+              style={{ padding: '7px 10px', fontSize: 12, marginTop: 8 }}
+            >🎯 Puntos débiles y retos</button>
+          )}
+
           {/* Últimas partidas */}
           {j.partidas_jugadas > 0 && (
             <div style={{ marginTop: 10 }}>
@@ -765,10 +772,18 @@ export default function Jugadores() {
         <h2 style={{ fontSize: '20px' }}>Jugadores</h2>
         {stats != null && (
           <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 400, whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {stats.length} registrado{stats.length !== 1 ? 's' : ''}
+            {stats.length}
           </span>
         )}
         <div style={{ flex: 1 }} />
+        <button
+          onClick={() => navigate('/entrenador')}
+          style={{
+            padding: '4px 10px', borderRadius: 8, cursor: 'pointer',
+            background: 'var(--surface2)', border: '1px solid var(--border)',
+            color: 'var(--text-dim)', fontSize: 12, fontWeight: 600, flexShrink: 0,
+          }}
+        >🎯 Entrenador</button>
         <button
           onClick={() => navigate('/stats')}
           style={{
@@ -776,7 +791,7 @@ export default function Jugadores() {
             background: 'var(--surface2)', border: '1px solid var(--border)',
             color: 'var(--text-dim)', fontSize: 12, fontWeight: 600, flexShrink: 0,
           }}
-        >📊 Estadísticas →</button>
+        >📊 Stats →</button>
       </div>
 
       {/* Formulario de nuevo jugador */}
