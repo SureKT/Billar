@@ -77,7 +77,7 @@ Corre en el server `surehub-home` como imagen custom (build desde fuente). No es
 - **Turnos anulados** (`Turno.anulado`): los que quedan detrás del final al corregir uno anterior. Se conservan, pero no cuentan: toda consulta nueva de turnos para estadísticas debe filtrarlos
 - **Elo y ventaja** (`app/logic_elo.py`): no se guarda nada, se recalcula desde la primera partida. Un solo Elo para las dos modalidades; los puntos solo se comparan dentro del mismo `grupo` (quienes se han cruzado, aunque sea a través de otros). La ventaja son comodines (bola en mano a elegir), se guarda en `Partida.ventaja_*` y el Elo la descuenta
 - Un jugador que ya ha jugado no se borra, se desactiva
-- **Wrapped** (`/wrapped/:anio`, `app/logic_wrapped.py`): se calcula al pedirlo, sin guardar nada, y el año va en hora de Madrid. Sus pantallas (`components/wrapped/`) son la única excepción a la densidad: van a pantalla completa, fuera de `#root`, y se miden en `--u`, no en px. Inicio lo anuncia del 15 de diciembre al 31 de enero
+- **Wrapped** (`/wrapped/:anio`, `app/logic_wrapped.py`): se calcula al pedirlo, sin guardar nada, y el año va en hora de Madrid. Solo cuentan las partidas en las que todos tienen `Jugador.en_wrapped`, que se elige en su lista y vale para todo el grupo. Sus pantallas (`components/wrapped/`) son la única excepción a la densidad: van a pantalla completa, fuera de `#root`, y se miden en `--u`, no en px. Inicio lo anuncia del 15 de diciembre al 31 de enero
 - SQLite es suficiente — no migrar a Postgres salvo necesidad explícita
 - **1 worker uvicorn fijo** — SSE pub/sub (`app/events.py`) y detección de logros guardan estado en memoria del proceso; con 2+ workers se pierden los broadcasts
 

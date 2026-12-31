@@ -120,4 +120,28 @@ def test_api_filtra_por_anio_y_cuadra_con_las_estadisticas(client):
 
 
 def test_api_anio_sin_partidas(client):
-    assert client.get("/api/wrapped/2020").json() == {"anio": 2020, "jugadores": [], "grupo": None}
+    assert client.get("/api/wrapped/2020").json() == {"anio": 2020, "fuera": [], "jugadores": [], "grupo": None}
+
+
+def test_quien_no_sale_se_lleva_sus_partidas(client):
+    alice, bob = _ids_jugadores(client)
+    eva = client.post("/api/jugadores", json={"nombre": "Eva"}).json()["id"]
+    for rival in (bob, eva):
+        pid = client.post("/api/partidas", json={"equipo1": {"jugador_ids": [alice]},
+                                                 "equipo2": {"jugador_ids": [rival]}}).json()["id"]
+        assert _turno(client, pid, alice, [8]).status_code == 201
+        _fechar(pid, datetime(2026, 5, 1, pid))
+
+    def ver():
+        r = client.get("/api/wrapped/2026").json()
+        return {j["nombre"]: j["partidas"] for j in r["jugadores"]}, [f["nombre"] for f in r["fuera"]], r["grupo"]
+
+    assert ver()[:2] == ({"Alice": 2, "Bob": 1, "Eva": 1}, [])
+    client.patch(f"/api/jugadores/{eva}/wrapped", json={"en_wrapped": False})
+    quienes, fuera, grupo = ver()
+    assert (quienes, fuera, grupo["partidas"]) == ({"Alice": 1, "Bob": 1}, ["Eva"], 1)
+    client.patch(f"/api/jugadores/{alice}/wrapped", json={"en_wrapped": False})
+    assert ver() == ({}, ["Alice", "Eva"], None)
+    client.patch(f"/api/jugadores/{alice}/wrapped", json={"en_wrapped": True})
+    client.patch(f"/api/jugadores/{eva}/wrapped", json={"en_wrapped": True})
+    assert ver()[0] == {"Alice": 2, "Bob": 1, "Eva": 1}

@@ -51,6 +51,7 @@ export const api = {
   getUltimasPartidas: (id) => request('GET', `/jugadores/${id}/ultimas-partidas`),
   getTorneosJugador: (id) => request('GET', `/jugadores/${id}/torneos`),
   editarColorJugador: (id, color) => request('PATCH', `/jugadores/${id}/color`, { color }),
+  elegirWrapped: (id, enWrapped) => request('PATCH', `/jugadores/${id}/wrapped`, { en_wrapped: enWrapped }),
   toggleActivoJugador: (id) => request('PATCH', `/jugadores/${id}/activo`),
 
   // Entrenador

@@ -98,8 +98,15 @@ class WrappedGrupo(BaseModel):
     tiro: Optional[TiroAnio] = None
 
 
+class Fuera(BaseModel):
+    jugador_id: int
+    nombre: str
+    color: Optional[str] = None
+
+
 class Wrapped(BaseModel):
     anio: int
+    fuera: list[Fuera] = []                  # jugaron ese año, pero se ha elegido que no salgan
     jugadores: list[WrappedJugador]          # de más a menos partidas
     grupo: Optional[WrappedGrupo] = None     # null si ese año no se jugó
 
@@ -130,13 +137,20 @@ def wrapped(session: Session, anio: int) -> Wrapped:
                               Partida.fecha >= desde, Partida.fecha < hasta)
         .order_by(Partida.fecha, Partida.id)
     ).all())
+    quien = {j.id: j for j in session.exec(select(Jugador)).all()}
+    jugadas = cargar_partidas(session, partidas)
+    jugaron = {j for pj in jugadas for j in pj.equipos}
+    fuera = [Fuera(jugador_id=j.id, nombre=j.nombre, color=j.color)
+             for j in sorted(quien.values(), key=lambda j: j.nombre) if j.id in jugaron and not j.en_wrapped]
+    # Solo las partidas entre los que salen: así los totales, los cruces y los premios cuadran
+    quitar = {f.jugador_id for f in fuera}
+    jugadas = [pj for pj in jugadas if not quitar & pj.equipos.keys()]
+    partidas = [pj.partida for pj in jugadas]
     if not partidas:
-        return Wrapped(anio=anio, jugadores=[])
+        return Wrapped(anio=anio, fuera=fuera, jugadores=[])
 
     faltas = {f.id: f.nombre for f in session.exec(select(Falta)).all()}
-    jugadas = cargar_partidas(session, partidas)
     cuentas = lw.contar(jugadas, faltas, cierres(session, partidas))
-    quien = {j.id: j for j in session.exec(select(Jugador).where(Jugador.id.in_(cuentas))).all()}
     tiros = _tiros(session, partidas)
     personaje = lw.personajes(cuentas)
 
@@ -159,6 +173,7 @@ def wrapped(session: Session, anio: int) -> Wrapped:
     pique = lw.pique(cuentas)
     return Wrapped(
         anio=anio,
+        fuera=fuera,
         jugadores=[jugador(c) for c in sorted(cuentas.values(), key=lambda c: (-c.partidas, -c.victorias))
                    if c.jugador_id in quien],
         grupo=WrappedGrupo(
