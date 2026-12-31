@@ -40,6 +40,8 @@ def _migrate():
             "ALTER TABLE tiro ADD COLUMN bandas_blanca INTEGER",
             "ALTER TABLE tiro ADD COLUMN entradas_json TEXT NOT NULL DEFAULT '{}'",
             "ALTER TABLE turno ADD COLUMN anulado BOOLEAN NOT NULL DEFAULT 0",
+            "ALTER TABLE partida ADD COLUMN ventaja_equipo INTEGER",
+            "ALTER TABLE partida ADD COLUMN ventaja_comodines INTEGER NOT NULL DEFAULT 0",
             "CREATE INDEX IF NOT EXISTS ix_turno_partida_id ON turno (partida_id)",
             "CREATE TABLE IF NOT EXISTS nombreequipo (id INTEGER PRIMARY KEY AUTOINCREMENT, jugadores_key TEXT UNIQUE NOT NULL, nombre TEXT NOT NULL)",
         ]:

@@ -54,6 +54,10 @@ class Partida(SQLModel, table=True):
     equipo1_nombre: Optional[str] = Field(default=None)
     equipo2_nombre: Optional[str] = Field(default=None)
 
+    # Ventaja con la que se jugó: comodines (bola en mano a elegir) de uno de los equipos
+    ventaja_equipo: Optional[int] = Field(default=None)  # 1 o 2
+    ventaja_comodines: int = Field(default=0)
+
     # Siguiente turno
     siguiente_jugador_id: Optional[int] = Field(default=None, foreign_key="jugador.id")
     bola_en_mano: bool = Field(default=False)

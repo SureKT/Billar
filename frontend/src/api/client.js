@@ -44,6 +44,9 @@ export const api = {
     const qs = params.toString()
     return request('GET', `/jugadores/aura${qs ? `?${qs}` : ''}`)
   },
+  getElo: () => request('GET', '/elo'),
+  getVentaja: (equipo1, equipo2) =>
+    request('GET', `/elo/ventaja?equipo1=${equipo1.join(',')}&equipo2=${equipo2.join(',')}`),
   getH2H: (id) => request('GET', `/jugadores/${id}/h2h`),
   getUltimasPartidas: (id) => request('GET', `/jugadores/${id}/ultimas-partidas`),
   getTorneosJugador: (id) => request('GET', `/jugadores/${id}/torneos`),

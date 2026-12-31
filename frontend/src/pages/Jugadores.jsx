@@ -5,6 +5,7 @@ import { useSessionState } from '../hooks/useSessionState'
 import { api } from '../api/client'
 import { pct, WinRateBar, fechaCorta } from '../components/stats/StatPrimitives'
 import Chip from '../components/Chip'
+import PuntosElo from '../components/PuntosElo'
 
 function NombresEquipoSection({ statsMap }) {
   const { data: nombres, reload } = useApi(api.getNombresEquipo)
@@ -110,7 +111,7 @@ function ModalidadChip({ label, ganadas, jugadas, color, falta }) {
   )
 }
 
-function JugadorCard({ j, onReload, todosStats }) {
+function JugadorCard({ j, elo, onReload, todosStats }) {
   const navigate = useNavigate()
   const coloresTomados = new Set(
     (todosStats ?? []).filter(s => s.id !== j.id && s.color).map(s => s.color)
@@ -246,18 +247,19 @@ function JugadorCard({ j, onReload, todosStats }) {
         ) : (
           <button
             onClick={handleExpand}
-            style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'none', border: 'none', cursor: 'pointer', flex: 1, textAlign: 'left', padding: 0, minWidth: 0 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'none', border: 'none', cursor: 'pointer', flex: 1, textAlign: 'left', padding: 0, minWidth: 0 }}
           >
             {j.color && (
               <span style={{ width: 10, height: 10, borderRadius: '50%', background: j.color, flexShrink: 0 }} />
             )}
-            <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text)' }}>{j.nombre}</span>
+            <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.nombre}</span>
+            {elo && <PuntosElo elo={elo} />}
             {j.racha_actual !== 0 && (
               <span style={{ fontSize: '11px', fontWeight: 700, flexShrink: 0, color: j.racha_actual > 0 ? '#86efac' : '#fca5a5' }}>
                 {j.racha_actual > 0 ? `▲${j.racha_actual}` : `▼${Math.abs(j.racha_actual)}`}
               </span>
             )}
-            <span style={{ fontSize: '11px', color: 'var(--text-dim)', marginLeft: 2 }}>{expandido ? '▲' : '▼'}</span>
+            <span style={{ fontSize: '11px', color: 'var(--text-dim)', flexShrink: 0 }}>{expandido ? '▲' : '▼'}</span>
           </button>
         )}
 
@@ -723,6 +725,12 @@ function JugadorCard({ j, onReload, todosStats }) {
   )
 }
 
+// Por grupos, como el ranking: los puntos solo se comparan entre quienes se han cruzado
+const porElo = eloDe => (a, b) => {
+  const [ea, eb] = [eloDe.get(a.id), eloDe.get(b.id)]
+  return (ea?.grupo ?? Infinity) - (eb?.grupo ?? Infinity) || (eb?.puntos ?? 0) - (ea?.puntos ?? 0) || a.nombre.localeCompare(b.nombre)
+}
+
 const ORDENES = [
   { key: 'nombre',   label: 'Nombre',   fn: (a, b) => a.nombre.localeCompare(b.nombre) },
   { key: 'winrate',  label: 'Win rate',  fn: (a, b) => {
@@ -730,6 +738,7 @@ const ORDENES = [
     const rb = b.partidas_jugadas ? b.partidas_ganadas / b.partidas_jugadas : 0
     return rb - ra || b.partidas_jugadas - a.partidas_jugadas
   }},
+  { key: 'elo',      label: 'Elo' },   // necesita los puntos: porElo
   { key: 'bolas',    label: 'Bolas',    fn: (a, b) => b.bolas_metidas - a.bolas_metidas },
   { key: 'jugadas',  label: 'Partidas', fn: (a, b) => b.partidas_jugadas - a.partidas_jugadas },
 ]
@@ -737,6 +746,8 @@ const ORDENES = [
 export default function Jugadores() {
   const navigate = useNavigate()
   const { data: stats, loading, reload } = useApi(() => api.getAllStats(true))
+  const { data: elo } = useApi(api.getElo)
+  const eloDe = new Map((elo ?? []).map(e => [e.jugador_id, e]))
   const [nombre, setNombre] = useState('')
   const [error, setError] = useState(null)
   const [guardando, setGuardando] = useState(false)
@@ -818,14 +829,14 @@ export default function Jugadores() {
       )}
 
       {(() => {
-        const sorter = ORDENES.find(o => o.key === orden)?.fn
+        const sorter = orden === 'elo' ? porElo(eloDe) : ORDENES.find(o => o.key === orden)?.fn
         const activos   = [...(stats ?? [])].filter(j => j.activo).sort(sorter)
         const inactivos = [...(stats ?? [])].filter(j => !j.activo).sort(sorter)
         return (
           <>
             <div style={{ display: 'grid', gap: 'var(--gap)', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', alignItems: 'start' }}>
               {activos.map(j => (
-                <JugadorCard key={j.id} j={j} onReload={reload} todosStats={stats ?? []} />
+                <JugadorCard key={j.id} j={j} elo={eloDe.get(j.id)} onReload={reload} todosStats={stats ?? []} />
               ))}
             </div>
             {inactivos.length > 0 && (
@@ -849,7 +860,7 @@ export default function Jugadores() {
                 {inactivosExpand && (
                   <div style={{ display: 'grid', gap: 'var(--gap)', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', alignItems: 'start' }}>
                     {inactivos.map(j => (
-                      <JugadorCard key={j.id} j={j} onReload={reload} todosStats={stats ?? []} />
+                      <JugadorCard key={j.id} j={j} elo={eloDe.get(j.id)} onReload={reload} todosStats={stats ?? []} />
                     ))}
                   </div>
                 )}

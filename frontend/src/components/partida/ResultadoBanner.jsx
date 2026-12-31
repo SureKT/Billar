@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import AuraPartida from './AuraPartida'
+import EloPartida from './EloPartida'
 import SharePreview from '../SharePreview'
 import ShareCardPartida from '../ShareCardPartida'
 import { parseFecha } from '../../utils/fecha'
@@ -173,6 +174,8 @@ export default function ResultadoBanner({ partida, turnos, jugadores, onRevancha
             )
           })}
       </div>
+
+      <EloPartida partida={partida} jugadores={jugadores} version={version} />
 
       <AuraPartida partida={partida} jugadores={jugadores} tiros={tiros} version={version} />
 

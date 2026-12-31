@@ -22,6 +22,7 @@ billar/
 │   ├── database.py
 │   ├── logic.py         # evaluar_turno — lógica central de partida
 │   ├── logic_entrenador.py # puntos débiles y catálogo de retos (AREAS)
+│   ├── logic_elo.py     # Elo y ventaja sugerida
 │   ├── servicios/       # lógica compartida por routers y MCP
 │   └── routers/
 │       ├── partidas.py
@@ -74,6 +75,7 @@ Corre en el server `surehub-home` como imagen custom (build desde fuente). No es
 - Frontend servido como estático desde FastAPI (un solo comando para todo; mismo binario en local y server)
 - No hay sistema de usuarios ni autenticación
 - **Turnos anulados** (`Turno.anulado`): los que quedan detrás del final al corregir uno anterior. Se conservan, pero no cuentan: toda consulta nueva de turnos para estadísticas debe filtrarlos
+- **Elo y ventaja** (`app/logic_elo.py`): no se guarda nada, se recalcula desde la primera partida. Un solo Elo para las dos modalidades; los puntos solo se comparan dentro del mismo `grupo` (quienes se han cruzado, aunque sea a través de otros). La ventaja son comodines (bola en mano a elegir), se guarda en `Partida.ventaja_*` y el Elo la descuenta
 - Un jugador que ya ha jugado no se borra, se desactiva
 - SQLite es suficiente — no migrar a Postgres salvo necesidad explícita
 - **1 worker uvicorn fijo** — SSE pub/sub (`app/events.py`) y detección de logros guardan estado en memoria del proceso; con 2+ workers se pierden los broadcasts
