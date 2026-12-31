@@ -10,6 +10,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery'
 import { parseFecha } from '../utils/fecha'
 import { textoMotivoFin } from '../utils/motivoFin'
 import Chip from '../components/Chip'
+import { anioWrapped, temporadaWrapped } from '../utils/wrapped'
 import { signoAura, colorAura } from '../utils/aura'
 
 function nombreJugador(id, jugadores) {
@@ -222,6 +223,17 @@ export default function Inicio() {
     )
   })
 
+  const bloqueWrapped = temporadaWrapped() && todasLasPartidas.length > 0 && (
+    <button className="hoverable" onClick={() => navigate(`/wrapped/${anioWrapped()}`)} style={{
+      width: '100%', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 10,
+      background: '#f5c800', color: '#111', borderRadius: 12, padding: '12px 14px',
+    }}>
+      <span style={{ fontSize: 20 }}>🎱</span>
+      <span style={{ flex: 1, fontSize: 14, fontWeight: 800 }}>Vuestro Wrapped {anioWrapped()}</span>
+      <span aria-hidden="true">›</span>
+    </button>
+  )
+
   const bloqueMarcador = filtroEstado !== 'en_curso' && sesionReciente && (
     <MarcadorNoche sesion={sesionReciente} jugadores={jugadores} onVerJugador={() => navigate('/jugadores')} />
   )
@@ -305,6 +317,7 @@ export default function Inicio() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 860, margin: '0 auto', width: '100%' }}>
         {vacio}
+        {bloqueWrapped}
         {bloqueTorneos}
         {bloqueMarcador}
         {bloqueFiltros}
@@ -317,6 +330,7 @@ export default function Inicio() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {vacio}
+      {bloqueWrapped}
       {bloqueTorneos}
       {bloqueMarcador}
       {bloqueFiltros}

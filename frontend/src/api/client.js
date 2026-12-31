@@ -112,6 +112,9 @@ export const api = {
   finalizarTorneo: (id) => request('PATCH', `/torneos/${id}/finalizar`),
   eliminarTorneo: (id, eliminarPartidas = false) => request('DELETE', `/torneos/${id}`, { eliminar_partidas: eliminarPartidas }),
 
+  // Wrapped (resumen del año)
+  getWrapped: (anio) => request('GET', `/wrapped/${anio}`),
+
   // Logros
   getLogrosCatalogo: () => request('GET', '/logros/catalogo'),
   getLogrosJugador: (jugadorId) => request('GET', `/logros/${jugadorId}`),

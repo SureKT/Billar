@@ -12,6 +12,7 @@ import TV from './pages/TV'
 import Reglas from './pages/Reglas'
 import Logros from './pages/Logros'
 import Entrenador from './pages/Entrenador'
+import Wrapped from './pages/Wrapped'
 import Nav from './components/Nav'
 import ErrorBoundary from './components/ErrorBoundary'
 import ToastContainer from './components/Toast'
@@ -44,6 +45,7 @@ export default function App() {
             <Route path="/torneo/:id" element={<TorneoDetalle />} />
             <Route path="/tv" element={<TV />} />
             <Route path="/reglas" element={<Reglas />} />
+            <Route path="/wrapped/:anio?/:quien?" element={<Wrapped />} />
             <Route path="/logros" element={<Logros />} />
             <Route path="/entrenador/:id?" element={<Entrenador />} />
           </Routes>

@@ -1,9 +1,9 @@
 import html2canvas from 'html2canvas'
 
-export async function captureAndShare(element, filename = 'billar') {
+export async function captureAndShare(element, filename = 'billar', escala = 2) {
   const canvas = await html2canvas(element, {
     backgroundColor: '#0f172a',
-    scale: 2,
+    scale: escala,
     useCORS: true,
     logging: false,
     allowTaint: true,

@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { captureAndShare } from '../utils/compartir'
 
-export default function SharePreview({ open, onClose, filename, children }) {
+export default function SharePreview({ open, onClose, filename, escala, children }) {
   const cardRef = useRef(null)
   const [loading, setLoading] = useState(false)
 
@@ -11,7 +12,7 @@ export default function SharePreview({ open, onClose, filename, children }) {
     if (!cardRef.current || loading) return
     setLoading(true)
     try {
-      await captureAndShare(cardRef.current, filename)
+      await captureAndShare(cardRef.current, filename, escala)
     } catch (e) {
       console.error('compartir error:', e)
     } finally {
@@ -19,10 +20,11 @@ export default function SharePreview({ open, onClose, filename, children }) {
     }
   }
 
-  return (
+  // Fuera de #root: por encima de lo que también va fuera (las historias del Wrapped)
+  return createPortal(
     <div
       style={{
-        position: 'fixed', inset: 0, zIndex: 1000,
+        position: 'fixed', inset: 0, zIndex: 1100,
         background: 'rgba(0,0,0,.88)',
         display: 'flex', flexDirection: 'column',
         alignItems: 'center', justifyContent: 'center',
@@ -73,6 +75,7 @@ export default function SharePreview({ open, onClose, filename, children }) {
           ✕
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
